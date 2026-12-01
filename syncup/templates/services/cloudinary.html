@@ -965,7 +965,8 @@ const config = JSON.parse(
       const form = new FormData();
       form.append("file", file);
       form.append("upload_preset", preset);
-      form.append("return_delete_token", "true");
+      // No return_delete_token: Cloudinary refuses it on unsigned uploads now (Dec 2026), and deleting is signed
+      // by the server anyway (destroyResource).
       if (tag) { form.append("tags", tags.join(",")); form.append("folder", folder); }
       try {
         const res = await fetch(url, { method: "POST", body: form });
@@ -975,7 +976,7 @@ const config = JSON.parse(
           public_id: data.public_id, format: data.format, version: data.version,
           width: data.width, height: data.height, bytes: data.bytes,
           created_at: data.created_at, tags: data.tags, context: data.context,
-          delete_token: data.delete_token, resource_type: "image", _scope: "device",
+          resource_type: "image", _scope: "device",
         });
         done++;
       } catch (e) {
