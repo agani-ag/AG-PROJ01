@@ -519,3 +519,44 @@ class LookTests(CloudTestCase):
 
     def test_off_gets_no_link(self):
         self.assertEqual(self.get(self.person("Off", "off"), "cloud/look").status_code, 403)
+
+
+@override_settings(CLOUDINARY_FOLDER_PREFIX="devices")
+class ImagePickerTests(CloudTestCase):
+    """The push / reminder pages' "Pick existing": any image in Cloudinary through a search link the server signs
+    (the browser reads it from Cloudinary), notification images first."""
+
+    def setUp(self):
+        self.client.force_login(get_user_model().objects.create_superuser("root", password="x"))
+
+    def search(self, **params):
+        import base64
+        r = self.client.get("/mobile/cloud/images.json", params)
+        self.assertEqual(r.status_code, 200)
+        sig, ttl, b64 = r.json()["url"].removeprefix("https://res.cloudinary.com/demo-cloud/search/").split("/")
+        self.assertEqual(sig, hashlib.sha256(f"{ttl}{b64}{SECRET}".encode()).hexdigest())
+        return json.loads(base64.urlsafe_b64decode(b64))
+
+    def test_notification_images_first(self):
+        self.assertEqual(self.search(), {"expression": "resource_type:image AND tags=notifications", "max_results": 60,
+                                         "sort_by": [{"created_at": "desc"}]})
+
+    def test_each_show(self):
+        self.assertEqual(self.search(show="all")["expression"], "resource_type:image")
+        self.assertEqual(self.search(show="people")["expression"], "resource_type:image AND asset_folder:syncup/accounts/*")
+        self.assertEqual(self.search(show="devices")["expression"], "resource_type:image AND tags=devices")
+        self.assertEqual(self.search(show="other")["expression"], "resource_type:image AND tags=notifications")
+
+    def test_typed_words_are_escaped(self):
+        self.assertEqual(self.search(show="all", q='bike  "red:1"')["expression"],
+                         r'resource_type:image AND bike AND \"red\:1\"')
+
+    def test_admins_only(self):
+        self.client.logout()
+        self.assertEqual(self.client.get("/mobile/cloud/images.json").status_code, 403)
+
+    def test_push_and_reminder_pages_have_the_picker(self):
+        for page in ("/mobile/push", "/mobile/reminders"):
+            r = self.client.get(page)
+            self.assertContains(r, 'id="cldShow"')
+            self.assertContains(r, "/mobile/cloud/images.json")

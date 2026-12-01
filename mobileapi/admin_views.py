@@ -1110,13 +1110,15 @@ def push_log(request):
 
 def _cloudinary_widget_cfg():
     """Client-side (unsigned) Cloudinary config for the image widget. NEVER includes the secret.
-    Upload uses the existing unsigned preset; pick-existing lists by the `notifications` tag."""
+    Upload uses the existing unsigned preset. Pick-existing shows any image in Cloudinary through a search link the
+    server signs (search_url → cloud_api.console_image_search), notification images first."""
     return {
         "enabled": bool(getattr(settings, "CLOUDINARY_CLOUD_NAME", None)),
         "cloud_name": getattr(settings, "CLOUDINARY_CLOUD_NAME", "") or "",
         "upload_preset": getattr(settings, "CLOUDINARY_UPLOAD_PRESET", "syncup_unsigned"),
         "tag": "notifications",
         "folder": "notifications",
+        "search_url": reverse("mobile_cloud_image_search"),
     }
 
 

@@ -812,6 +812,43 @@ def console_files(request):
     } for f in qs[:5000]]})
 
 
+def _search_term(text):
+    return "".join("\\" + c if c in _SEARCH_RESERVED else c for c in str(text))
+
+
+def image_search_expression(show, q=""):
+    """What the push / reminder image picker searches for: images, of one kind, matching the typed words.
+    show: notifications (the default) | people (everyone's own folders) | devices (device backups) | all."""
+    parts = ["resource_type:image"]
+    if show == "people":
+        field = "folder" if folder_mode() == "fixed" else "asset_folder"
+        parts.append(f"{field}:{_search_term(base_folder() + '/accounts')}/*")
+    elif show == "devices":
+        parts.append("tags=" + _search_term(getattr(settings, "CLOUDINARY_FOLDER_PREFIX", "") or "devices"))
+    elif show != "all":
+        parts.append("tags=notifications")
+    words = [w for w in str(q or "").split()[:8] if w]
+    parts += [_search_term(w[:60]) for w in words]
+    return " AND ".join(parts)
+
+
+@require_http_methods(["GET"])
+@_console
+def console_image_search(request):
+    """The push and reminder pages' "Pick existing": a signed Cloudinary search link for images (?show=notifications
+    | all | people | devices, ?q=words). The browser reads it from Cloudinary itself (it allows any page to); this
+    server only signs it. Newest first, 60 a page; add "/<next_cursor>" to the link for the next page."""
+    show = request.GET.get("show") or "notifications"
+    if show not in ("notifications", "all", "people", "devices"):
+        show = "notifications"
+    query = {"expression": image_search_expression(show, request.GET.get("q")), "max_results": 60,
+             "sort_by": [{"created_at": "desc"}]}
+    ttl = 300 + int(time.time()) % 300  # a new link every second: each look is fresh (see search_url)
+    resp = JsonResponse({"show": show, "url": signed_search(query, ttl, keys()[1], cloud_name())})
+    resp["Cache-Control"] = "no-store"
+    return resp
+
+
 # --------------------------------------------------------------------------- storage details (app: the Storage button)
 _AUDIO_FMT = {"mp3", "m4a", "aac", "wav", "ogg", "opus", "flac", "amr", "wma"}
 _DOC_FMT = {"pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "csv", "rtf", "odt", "ods", "odp", "md",

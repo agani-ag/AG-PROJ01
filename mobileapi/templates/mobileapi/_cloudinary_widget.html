@@ -1,8 +1,9 @@
 {% comment %}
 Client-side unsigned Cloudinary image widget for notification/reminder images.
 Fills the #id_image_url field (and fires an "input" event on it so page previews can follow).
-Requires `cloud_cfg` in context. No API secret is used (upload = unsigned preset; pick-existing =
-public tag-list JSON). Follows the pattern in services/cloudinary.html.
+Requires `cloud_cfg` in context. No API secret reaches the page: upload = unsigned preset; pick-existing = any image
+in Cloudinary, read by the browser through a search link the server signs (cloud_cfg.search_url → a "url"),
+notification images first, with a Show filter, a search box and Load more.
 {% endcomment %}
 {% if cloud_cfg.enabled %}
 {{ cloud_cfg|json_script:"cld-cfg" }}
@@ -22,12 +23,30 @@ public tag-list JSON). Follows the pattern in services/cloudinary.html.
 
 <dialog class="modal modal-lg" id="cldModal" aria-labelledby="cldModalTitle">
     <div class="modal-head">
-        <h2 id="cldModalTitle">Pick a notification image</h2>
+        <h2 id="cldModalTitle">Pick an image</h2>
         <button type="button" class="btn btn-ghost btn-icon btn-sm" data-close-dialog aria-label="Close">{% icon "x" %}</button>
     </div>
-    <div class="modal-content">
+    <div class="modal-content stack gap-sm">
+        <div class="row gap-sm" style="flex-wrap:wrap;align-items:flex-end">
+            <div class="field" style="min-width:210px">
+                <label class="label" for="cldShow">Show</label>
+                <select id="cldShow" class="input">
+                    <option value="notifications" selected>Notification images</option>
+                    <option value="all">All images</option>
+                    <option value="people">People's Cloud files</option>
+                    <option value="devices">Device backups</option>
+                </select>
+            </div>
+            <div class="field" style="flex:1;min-width:210px">
+                <label class="label" for="cldQuery">Search</label>
+                <div class="input-icon">{% icon "search" %}<input id="cldQuery" type="search" class="input" placeholder="Name or tag…" autocomplete="off"></div>
+            </div>
+        </div>
         <div id="cldGalleryStatus" class="small muted" role="status"></div>
         <div class="media-grid" id="cldGallery" style="grid-template-columns:repeat(auto-fill,minmax(130px,1fr))"></div>
+        <div class="row" style="justify-content:center">
+            <button type="button" class="btn btn-sm" id="cldMore" hidden>Load more</button>
+        </div>
     </div>
 </dialog>
 
@@ -101,50 +120,104 @@ document.addEventListener("DOMContentLoaded", function () {
         fieldChanged();
     });
 
-    // ---- Pick existing (public tag-list JSON, no secret) ----
+    // ---- Pick existing: any image in Cloudinary, notification images first ----
+    // The server signs a Cloudinary search link for the chosen Show + words (no secret on this page); the browser
+    // reads it from Cloudinary itself, 60 newest at a time, and "Load more" adds /<next_cursor> to the same link.
     var modalEl = document.getElementById("cldModal");
     var gallery = document.getElementById("cldGallery");
     var galleryStatus = document.getElementById("cldGalleryStatus");
-    document.getElementById("cldPickBtn").addEventListener("click", function () {
-        modalEl.showModal();
-        gallery.innerHTML = "";
-        galleryStatus.innerHTML = '<span class="spinner"></span> Loading…';
-        // Cache-bust: the list JSON is CDN-cached for 60s, so a stale 404 (from before the
-        // first upload) can linger. A unique query forces a fresh copy.
-        var listUrl = "https://res.cloudinary.com/" + encodeURIComponent(CLOUD) +
-            "/image/list/" + encodeURIComponent(TAG) + ".json?_=" + Date.now();
-        fetch(listUrl, { cache: "no-store" })
+    var showSel = document.getElementById("cldShow");
+    var queryEl = document.getElementById("cldQuery");
+    var moreBtn = document.getElementById("cldMore");
+    var KIND = { notifications: "notification images", all: "images", people: "images in people's Cloud folders",
+                 devices: "device backup images" };
+    var link = "", cursor = "", seq = 0, total = 0, shown = 0;
+
+    function addTile(r) {
+        var tile = document.createElement("button");
+        tile.type = "button";
+        tile.className = "media-tile";
+        tile.style.cssText = "padding:0;cursor:pointer;font:inherit;color:inherit;text-align:left";
+        var name = r.display_name || String(r.public_id).split("/").pop();
+        tile.title = name;
+        var thumb = document.createElement("span");
+        thumb.className = "thumb";
+        var img = document.createElement("img");
+        img.src = deliveryUrl(r.public_id, r.version, r.format, THUMB);
+        img.alt = name;
+        img.loading = "lazy";
+        thumb.appendChild(img);
+        tile.appendChild(thumb);
+        var meta = document.createElement("span");
+        meta.className = "meta";
+        var label = document.createElement("span");
+        label.textContent = name;
+        label.style.cssText = "overflow:hidden;text-overflow:ellipsis;white-space:nowrap";
+        meta.appendChild(label);
+        tile.appendChild(meta);
+        tile.addEventListener("click", function () {
+            chooseImage(r.public_id, r.version, r.format);
+            setStatus("Selected.", "ok");
+            modalEl.close();
+        });
+        gallery.appendChild(tile);
+    }
+
+    function loadImages(first) {
+        var mine = first ? ++seq : seq;
+        var q = queryEl.value.trim();
+        if (first) {
+            gallery.innerHTML = "";
+            shown = 0; cursor = ""; moreBtn.hidden = true;
+            galleryStatus.innerHTML = '<span class="spinner"></span> Loading…';
+        } else {
+            moreBtn.setAttribute("aria-busy", "true");
+        }
+        var page = first
+            ? fetch(cfg.search_url + "?show=" + encodeURIComponent(showSel.value) + "&q=" + encodeURIComponent(q),
+                    { credentials: "same-origin", cache: "no-store" })
+                .then(function (r) {
+                    return r.json().then(function (d) {
+                        if (!r.ok) throw new Error(d.message || ("HTTP " + r.status));
+                        link = d.url;
+                        return link;
+                    });
+                })
+            : Promise.resolve(link + "/" + encodeURIComponent(cursor));
+        page.then(function (url) { return fetch(url, { cache: "no-store" }); })
             .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
             .then(function (d) {
+                if (mine !== seq) return;  // another Show or search started meanwhile
                 var res = d.resources || [];
-                if (!res.length) { galleryStatus.textContent = 'No images tagged "' + TAG + '" yet. Upload one, then wait up to a minute.'; return; }
-                res.sort(function (a, b) { return String(b.created_at || "").localeCompare(String(a.created_at || "")); });
-                galleryStatus.textContent = res.length + (res.length === 1 ? " image" : " images") + ". Click one to use it.";
-                res.forEach(function (r) {
-                    var tile = document.createElement("button");
-                    tile.type = "button";
-                    tile.className = "media-tile";
-                    tile.style.cssText = "padding:0;cursor:pointer;font:inherit;color:inherit;text-align:left";
-                    tile.title = r.public_id;
-                    var thumb = document.createElement("span");
-                    thumb.className = "thumb";
-                    var img = document.createElement("img");
-                    img.src = deliveryUrl(r.public_id, r.version, r.format, THUMB);
-                    img.alt = r.public_id;
-                    img.loading = "lazy";
-                    thumb.appendChild(img);
-                    tile.appendChild(thumb);
-                    tile.addEventListener("click", function () {
-                        chooseImage(r.public_id, r.version, r.format);
-                        setStatus("Selected.", "ok");
-                        modalEl.close();
-                    });
-                    gallery.appendChild(tile);
-                });
+                if (first) total = d.total_count || res.length;
+                res.forEach(addTile);
+                shown += res.length;
+                cursor = d.next_cursor || "";
+                moreBtn.hidden = !cursor;
+                var kind = KIND[showSel.value] || "images";
+                if (!shown) {
+                    galleryStatus.textContent = q ? "No " + kind + " match “" + q + "”." : "No " + kind + " yet.";
+                } else {
+                    galleryStatus.textContent = (total > shown ? shown + " of " + total : String(shown)) + " " + kind +
+                        ". Click one to use it.";
+                }
             })
             .catch(function (e) {
-                galleryStatus.textContent = 'Could not load images. Enable "Resource list" in Cloudinary (Settings → Security). [' + e + "]";
-            });
+                if (mine === seq) galleryStatus.textContent = "Could not load images. Please try again. [" + (e.message || e) + "]";
+            })
+            .then(function () { moreBtn.removeAttribute("aria-busy"); });
+    }
+
+    var typing = null;
+    showSel.addEventListener("change", function () { loadImages(true); });
+    queryEl.addEventListener("input", function () {
+        clearTimeout(typing);
+        typing = setTimeout(function () { loadImages(true); }, 400);
+    });
+    moreBtn.addEventListener("click", function () { loadImages(false); });
+    document.getElementById("cldPickBtn").addEventListener("click", function () {
+        modalEl.showModal();
+        loadImages(true);
     });
 });
 </script>
