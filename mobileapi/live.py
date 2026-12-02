@@ -204,7 +204,9 @@ def console_ticket(request):
 # --------------------------------------------------------------------------- console → Live page
 @superuser_required
 def live_page(request):
-    return render(request, "mobileapi/live.html", {"configured": configured(), "relay": _http_base() if configured() else ""})
+    from .admin_views import _cloudinary_widget_cfg
+    return render(request, "mobileapi/live.html", {"configured": configured(), "relay": _http_base() if configured() else "",
+                                                    "cloud_cfg": _cloudinary_widget_cfg()})
 
 
 @require_POST
@@ -239,8 +241,9 @@ def labels(request):
 @require_POST
 @superuser_required
 def banner(request):
-    """A banner on every open app, right now: {title, text, link?, style: "small" | "full", seconds: 1-60 (5)}. It
-    shows that long (anyone can close it sooner). Nothing is kept — it's for whoever is online."""
+    """A banner on every open app, right now: {title, text, link?, style: "small" | "full", seconds: 1-60 (5),
+    image?: an https picture for the full-screen banner}. It shows that long (anyone can close it sooner). Nothing
+    is kept — it's for whoever is online."""
     body = json_body(request) or {}
     style = "full" if body.get("style") == "full" else "small"
     try:
@@ -256,8 +259,12 @@ def banner(request):
         return JsonResponse({"error": "Write a title or a message."}, status=400)
     if link and not link.startswith(("https://", "http://")):
         return JsonResponse({"error": "The link must start with https://"}, status=400)
+    image = str(body.get("image") or "").strip()[:1000]
+    if image and not image.startswith("https://"):
+        return JsonResponse({"error": "The picture's link must start with https://"}, status=400)
     if not configured():
         return JsonResponse({"error": "Live isn't set up."}, status=503)
     ok = publish("all", {"kind": "banner", "title": title, "text": text, "link": link, "style": style,
-                         "seconds": seconds, "by": request.user.get_username(), "id": int(time.time() * 1000)})
+                         "seconds": seconds, "image": image if style == "full" else "",
+                         "by": request.user.get_username(), "id": int(time.time() * 1000)})
     return JsonResponse({"ok": ok} if ok else {"error": "The relay couldn't be reached. Try again."}, status=200 if ok else 502)

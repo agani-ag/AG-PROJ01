@@ -44,6 +44,11 @@
                 <label class="label" for="bSeconds">Show for <span class="opt">seconds, 1–60</span></label>
                 <input class="input" id="bSeconds" type="number" min="1" max="60" step="1" value="5">
             </div>
+            <div class="field span-2" id="bImageField" hidden>
+                <label class="label" for="id_image_url">Picture <span class="opt">optional · shown on the full-screen banner</span></label>
+                <input class="input" id="id_image_url" maxlength="1000" placeholder="https://… or upload one below">
+                {% include "mobileapi/_cloudinary_widget.html" %}
+            </div>
             <div class="field span-2">
                 <label class="label" for="bText">Message</label>
                 <textarea class="input" id="bText" rows="2" maxlength="300" placeholder="What everyone with SyncUp open sees at the top of the app"></textarea>
@@ -98,11 +103,18 @@ document.addEventListener("DOMContentLoaded", function () {
     setTimeout(load, 1500);
     setInterval(function () { if (!document.hidden) load(); }, 15000);
 
+    // A picture is for the full-screen banner only: its field shows when Full screen is chosen.
+    var bStyle = document.getElementById("bStyle"), bImage = document.getElementById("bImageField");
+    function showImage() { bImage.hidden = bStyle.value !== "full"; }
+    bStyle.addEventListener("change", showImage);
+    showImage();
+
     document.getElementById("bannerForm").addEventListener("submit", function (e) {
         e.preventDefault();
         var body = { title: document.getElementById("bTitle").value, text: document.getElementById("bText").value,
                      link: document.getElementById("bLink").value, style: document.getElementById("bStyle").value,
-                     seconds: parseInt(document.getElementById("bSeconds").value || "5", 10) };
+                     seconds: parseInt(document.getElementById("bSeconds").value || "5", 10),
+                     image: document.getElementById("bStyle").value === "full" ? document.getElementById("id_image_url").value : "" };
         App.fetchJSON(URL_BANNER, { method: "POST", body: body })
             .then(function () { App.toast("The banner is on every open SyncUp now.", "success"); })
             .catch(function (err) { App.toast(err.message, "error"); });

@@ -153,6 +153,15 @@ class PublishTests(TestCase):
         self.assertEqual((self.sent()["data"]["style"], self.sent()["data"]["seconds"]), ("full", 60))
         too_long = self.client.post("/mobile/live/banner", json.dumps({"title": "x", "seconds": 61}), content_type="application/json")
         self.assertEqual(too_long.status_code, 400)
+        # A picture for the full-screen banner (https only; a small banner carries none).
+        pic = "https://res.cloudinary.com/x/image/upload/banner.jpg"
+        self.client.post("/mobile/live/banner", json.dumps({"title": "Pic", "style": "full", "image": pic}), content_type="application/json")
+        self.assertEqual(self.sent()["data"]["image"], pic)
+        self.client.post("/mobile/live/banner", json.dumps({"title": "Small", "image": pic}), content_type="application/json")
+        self.assertEqual(self.sent()["data"]["image"], "")
+        bad_pic = self.client.post("/mobile/live/banner", json.dumps({"title": "x", "style": "full", "image": "http://x/y.jpg"}),
+                                   content_type="application/json")
+        self.assertEqual(bad_pic.status_code, 400)
         bad = self.client.post("/mobile/live/banner", json.dumps({"title": "x", "link": "javascript:alert(1)"}),
                                content_type="application/json")
         self.assertEqual(bad.status_code, 400)
