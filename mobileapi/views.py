@@ -16,7 +16,7 @@ from django.core import signing
 from django.core.cache import cache
 from django.db import transaction
 from django.db.models import Q
-from django.http import JsonResponse
+from django.http import Http404, JsonResponse
 from django.shortcuts import render
 from django.urls import reverse
 from django.utils import timezone
@@ -807,3 +807,37 @@ def sync(request):
             account=request.account, partner__is_active=True,
         ).count(),
     })
+
+
+# --------------------------------------------------------------------------- QR codes / shared links
+GO_KINDS = {
+    "decide": ("Decide together", "Join this room in SyncUp to toss, spin and pick together.", 6),
+    "drop": ("A file for you", "Open SyncUp to get this file (it works for a day).", 6),
+    "pesu": ("Message me on Pesu", "Open SyncUp to start a Pesu chat with this ID.", 8),
+}
+
+
+def go_page(request, kind, code):
+    """What a SyncUp QR code opens in any camera app: the code, "Open in SyncUp" (syncup://kind/code) and the
+    Play Store link. Nothing is looked up or kept — the app does that once it opens."""
+    if kind not in GO_KINDS:
+        raise Http404
+    title, line, length = GO_KINDS[kind]
+    clean = "".join(c for c in code.upper() if c.isalnum())
+    if len(clean) != length:
+        raise Http404
+    shown = f"{clean[:length // 2]}-{clean[length // 2:]}"
+    return render(request, "mobileapi/go.html", {"title": title, "line": line, "shown": shown,
+                                                 "open_url": f"syncup://{kind}/{clean}",
+                                                 "play_url": "https://play.google.com/store/apps/details?id=com.agani.syncup"})
+
+
+def assetlinks(request):
+    """Android App Links: lets the SyncUp app open this site's /go/ links itself (a SyncUp QR scanned with the phone's
+    camera opens SyncUp, not a web page). Lists the app's signing certificates (settings.APP_LINK_FINGERPRINTS)."""
+    fingerprints = getattr(settings, "APP_LINK_FINGERPRINTS", [])
+    statements = [{
+        "relation": ["delegate_permission/common.handle_all_urls"],
+        "target": {"namespace": "android_app", "package_name": "com.agani.syncup", "sha256_cert_fingerprints": fingerprints},
+    }] if fingerprints else []
+    return JsonResponse(statements, safe=False)

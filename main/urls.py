@@ -36,5 +36,9 @@ urlpatterns = [
     # Pesu's rules, and the child-safety (CSAE) standards Play asks for — public pages.
     path('pesu/terms/', mobile_pesu.terms, name='pesu_terms'),
     path('child-safety/', mobile_pesu.child_safety, name='child_safety'),
+    # QR codes / shared links (app qr/Qr.kt): a page any camera opens, with "Open in SyncUp".
+    path('go/<str:kind>/<str:code>/', mobile_views.go_page, name='go_page'),
+    # Android App Links: proves the SyncUp app may open those /go/ links itself (scanned with the phone's camera).
+    path('.well-known/assetlinks.json', mobile_views.assetlinks, name='assetlinks'),
     path('', include('syncup.urls')),
 ] + static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)

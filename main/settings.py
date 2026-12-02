@@ -195,6 +195,10 @@ OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-6-luna")
 LIVE_URL = os.getenv("LIVE_URL", "")
 LIVE_SECRET = os.getenv("LIVE_SECRET", "")
 
+# Android App Links (mobileapi/views.py assetlinks): the app's signing certificate SHA-256 fingerprints, comma-separated
+# (Play Console → App integrity → App signing key; add the debug one for testing). They're public — not secrets.
+APP_LINK_FINGERPRINTS = [f.strip().upper() for f in os.getenv("APP_LINK_FINGERPRINTS", "").split(",") if f.strip()]
+
 # ClickSend SMS API credentials
 CLICKSEND_USERNAME = os.getenv("CLICKSEND_USERNAME")
 CLICKSEND_API_KEY = os.getenv("CLICKSEND_API_KEY")

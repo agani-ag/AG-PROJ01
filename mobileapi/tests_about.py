@@ -51,3 +51,21 @@ class AboutTests(TestCase):
         page = self.client.get(f"/mobile/accounts/{self.account.id}")
         self.assertContains(page, "Date of birth")
         self.assertContains(page, "Gender")
+
+
+class TvTests(TestCase):
+    """A TV's check-in says it's a TV; its account then has_tv (Tools → Remote on its phones)."""
+
+    def test_a_signed_in_tv_gives_the_account_has_tv(self):
+        account = AppAccount.objects.create(name="Asha", email="asha@example.org")
+        auth = {"HTTP_AUTHORIZATION": f"Bearer {AppAuthToken.issue(account).key}"}
+        self.assertFalse(self.client.get("/app/v1/sync", **auth).json()["user"]["has_tv"])
+        r = self.client.post("/app/v1/device/hello", json.dumps({"device_id": "tv-1", "fcm_token": "t", "tv": True}),
+                             content_type="application/json", **auth)
+        self.assertEqual(r.status_code, 200, r.content)
+        from .models import AppDevice
+        d = AppDevice.objects.get(device_id="tv-1")
+        self.assertTrue(d.is_tv)
+        d.account = account
+        d.save()
+        self.assertTrue(self.client.get("/app/v1/sync", **auth).json()["user"]["has_tv"])

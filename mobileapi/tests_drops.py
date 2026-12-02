@@ -114,3 +114,32 @@ class PesuFileAndAlertTests(TestCase):
                          content_type="application/json", **ha)
         body = json.loads(self.live_post.call_args.kwargs["data"].decode())
         self.assertEqual((body["room"], body["data"]["kind"], body["data"]["id"]), ("admin", "report", PesuReport.objects.get().id))
+
+
+class GoPageTests(TestCase):
+    """What a SyncUp QR code opens in any camera: the code and "Open in SyncUp"."""
+
+    def test_go_pages(self):
+        r = self.client.get("/go/decide/PBS7HK/")
+        self.assertContains(r, "PBS-7HK")
+        self.assertContains(r, "syncup://decide/PBS7HK")
+        self.assertContains(self.client.get("/go/pesu/h3st4mdu/"), "H3ST-4MDU")
+        self.assertContains(self.client.get("/go/drop/ABCDEF/"), "A file for you")
+        self.assertEqual(self.client.get("/go/other/ABCDEF/").status_code, 404)
+        self.assertEqual(self.client.get("/go/drop/ABC/").status_code, 404)
+
+
+class AssetLinksTests(TestCase):
+    """Android App Links: the app's fingerprints at /.well-known/assetlinks.json (none set = an empty list)."""
+
+    def test_empty_without_fingerprints(self):
+        with override_settings(APP_LINK_FINGERPRINTS=[]):
+            self.assertEqual(self.client.get("/.well-known/assetlinks.json").json(), [])
+
+    def test_lists_the_apps_fingerprints(self):
+        fp = "AA:BB:CC"
+        with override_settings(APP_LINK_FINGERPRINTS=[fp]):
+            d = self.client.get("/.well-known/assetlinks.json").json()
+        self.assertEqual(d[0]["target"]["package_name"], "com.agani.syncup")
+        self.assertEqual(d[0]["target"]["sha256_cert_fingerprints"], [fp])
+        self.assertIn("delegate_permission/common.handle_all_urls", d[0]["relation"])

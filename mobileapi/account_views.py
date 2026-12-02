@@ -292,6 +292,8 @@ def device_hello(request):
             device.notifications_allowed = bool(data.get("notifications_allowed"))
         if "updates_enabled" in data:
             device.updates_enabled = bool(data.get("updates_enabled"))
+        if "tv" in data:
+            device.is_tv = bool(data.get("tv"))
         # Usage time: every install, signed in or not (left out when the app's switch is off).
         if "usage_seconds" in data:
             try:

@@ -659,6 +659,8 @@ class AppDevice(models.Model):
     install_source = models.CharField(max_length=60, blank=True, default="")
     notifications_allowed = models.BooleanField(null=True, blank=True)
     updates_enabled = models.BooleanField(default=True, help_text="The app's 'SyncUp updates' switch.")
+    # A TV (SyncUp's TV mode), from its check-in: the account's phones then get Tools → Remote.
+    is_tv = models.BooleanField(default=False)
     # Usage time (16 Nov 2026): how long SyncUp has been open on this phone, in seconds, signed in or not.
     # The app measures it (opened → closed) and sends the total with its check-in; a phone with "Share
     # usage time" off doesn't send it.

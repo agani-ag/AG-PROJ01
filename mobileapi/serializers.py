@@ -26,6 +26,8 @@ def account_dict(account):
         # About the person (Pesu's 18+ check, Cycle): "YYYY-MM-DD" or null; "female" / "male" / "other" or "".
         "date_of_birth": account.date_of_birth.isoformat() if account.date_of_birth else None,
         "gender": account.gender or "",
+        # A TV is signed in to this account: its phones show Tools → Remote.
+        "has_tv": account.devices.filter(is_tv=True, is_active=True).exists(),
     }
 
 
