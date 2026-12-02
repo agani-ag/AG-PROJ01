@@ -615,6 +615,7 @@ def privacy_policy(request):
         "effective_date": cfg.privacy_effective_date or PRIVACY_FALLBACK_DATE,
         "contact_email": cfg.privacy_contact_email or cfg.support_email or PRIVACY_FALLBACK_EMAIL,
         "app_id": "com.agani.syncup",
+        "message_days": cfg.cleanup_chat_days or 0,  # Talk and the chat with admin keep messages this long
     })
 
 

@@ -154,6 +154,7 @@ def chat_message_dict(m, with_author=False):
         # A picture, or None. Older apps and pages ignore it.
         "image": ({"url": m.image_url, "width": m.image_width, "height": m.image_height}
                   if m.image_url else None),
+        "edited": m.edited_at is not None,
     }
     if with_author:  # the console and agents see which agent replied; people only ever see "Admin"
         d["by"] = m.author.name if m.author_id and m.author else ""

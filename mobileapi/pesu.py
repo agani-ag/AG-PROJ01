@@ -61,7 +61,6 @@ NEW_IDS_PER_PHONE_PER_DAY = 3
 SNAPSHOT = 50                 # messages kept with a report
 IMAGE_MAX_BYTES = 10 * 1024 * 1024    # Cloudinary free plan: 10 MB pictures,
 VIDEO_MAX_BYTES = 100 * 1024 * 1024   # 100 MB videos (voice uploads as video too)
-MESSAGE_DAYS = 180            # cleanup: messages older than this go
 IDLE_DAYS = 180               # cleanup: anonymous IDs not used for this long go
 HANDLED_REPORT_DAYS = 365
 
@@ -152,7 +151,9 @@ def me_dict(user, account=None):
 
 
 def person_dict(user):
-    return {"code": user.code, "shown": user.shown_code, "name": user.name, "gone": user.banned_at is not None}
+    # last_seen_ms: "Last seen …" in a chat when they aren't online (user, 3 Dec 2026); kept to the minute.
+    return {"code": user.code, "shown": user.shown_code, "name": user.name, "gone": user.banned_at is not None,
+            "last_seen_ms": _ms(user.last_seen) if user.last_seen else 0}
 
 
 def message_dict(m, me):
@@ -160,7 +161,8 @@ def message_dict(m, me):
     if m.media_url:
         media = {"kind": m.media_kind, "url": m.media_url, "width": m.media_width, "height": m.media_height,
                  "seconds": m.media_seconds, "name": m.media_name, "bytes": m.media_bytes}
-    return {"id": m.id, "mine": m.sender_id == me.id, "text": m.text, "media": media, "at_ms": _ms(m.created_at)}
+    return {"id": m.id, "mine": m.sender_id == me.id, "text": m.text, "media": media, "at_ms": _ms(m.created_at),
+            "edited": m.edited_at is not None}
 
 
 def _ms(dt):
@@ -696,6 +698,42 @@ def send(request, chat_id):
 @csrf_exempt
 @require_http_methods(["POST"])
 @pesu_api()
+def message_change(request, chat_id, message_id, action):
+    """My own message: POST .../messages/<id>/edit {text} — or /delete: gone for both of us, for good, with its
+    photo, video or voice note (user, 3 Dec 2026). Both sides see it at once (SyncUp Live)."""
+    if action not in ("edit", "delete"):
+        raise Http404
+    me_ = request.pesu
+    chat = _my_chat(request, chat_id)
+    msg = PesuMessage.objects.filter(chat=chat, id=message_id, sender=me_).first()
+    if msg is None:
+        return _no("You can only change your own messages.", 404)
+    peer = chat.peer(me_)
+    if action == "delete":
+        qs = PesuMessage.objects.filter(pk=msg.pk)
+        delete_media(qs)
+        qs.delete()
+        data = {"kind": "pesu", "chat": chat.id, "what": "deleted", "id": message_id}
+        live.publish_many([(None if peer.banned_at else f"pesu:{peer.code}", data), (f"pesu:{me_.code}", data)])
+        return JsonResponse({"deleted": message_id})
+    text = str((json_body(request) or {}).get("text") or "").strip()[:MAX_TEXT]
+    if not text and not msg.media_url:
+        return _no("Type a message.", 400)
+    if text != msg.text:
+        msg.text = text
+        msg.edited_at = timezone.now()
+        msg.save(update_fields=["text", "edited_at"])
+        live.publish_many([
+            (None if peer.banned_at else f"pesu:{peer.code}",
+             {"kind": "pesu", "chat": chat.id, "what": "edited", "msg": message_dict(msg, peer)}),
+            (f"pesu:{me_.code}", {"kind": "pesu", "chat": chat.id, "what": "edited", "msg": message_dict(msg, me_)}),
+        ])
+    return JsonResponse({"message": message_dict(msg, me_)})
+
+
+@csrf_exempt
+@require_http_methods(["POST"])
+@pesu_api()
 def accept(request, chat_id):
     chat = _my_chat(request, chat_id)
     if chat.state != "request" or chat.b_id != request.pesu.id:
@@ -797,12 +835,23 @@ def blocked(request):
 
 
 # --------------------------------------------------------------------------- tidying (cleanup.py)
+def message_days():
+    """How long Talk keeps messages: the admin's "Chat messages" days (Settings → Data retention; 0 = keep forever),
+    the same as the chat with admin (user, 3 Dec 2026)."""
+    return AppConfig.load().cleanup_chat_days or 0
+
+
 def cleanup(now=None):
     now = now or timezone.now()
     stats = {}
-    old = PesuMessage.objects.filter(created_at__lt=now - timedelta(days=MESSAGE_DAYS))
-    stats["pesu_uploads"] = delete_media(old)
-    stats["pesu_messages"] = old.delete()[0]
+    days = message_days()
+    if days:
+        # Like the chat with admin: a message the other person hasn't read yet is kept, however old.
+        unread = (Q(sender_id=F("chat__a_id"), id__gt=F("chat__b_read"))
+                  | Q(sender_id=F("chat__b_id"), id__gt=F("chat__a_read")))
+        old = PesuMessage.objects.filter(created_at__lt=now - timedelta(days=days)).exclude(unread)
+        stats["pesu_uploads"] = delete_media(old)
+        stats["pesu_messages"] = old.delete()[0]
     idle = PesuUser.objects.filter(account__isnull=True, banned_at__isnull=True,
                                    last_seen__lt=now - timedelta(days=IDLE_DAYS))
     n = 0
@@ -822,7 +871,7 @@ def _page_context():
     return {
         "company_name": cfg.privacy_company_name or PRIVACY_FALLBACK_COMPANY,
         "contact_email": cfg.privacy_contact_email or cfg.support_email or PRIVACY_FALLBACK_EMAIL,
-        "message_days": MESSAGE_DAYS, "idle_days": IDLE_DAYS,
+        "message_days": message_days(), "idle_days": IDLE_DAYS,
     }
 
 

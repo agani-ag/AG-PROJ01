@@ -236,3 +236,27 @@ class ConsoleTests(ChatApiCase):
         page = self.client.get(f"/mobile/chats/{self.asha.id}")
         self.assertContains(page, 'alt="Photo"')
         self.assertContains(page, "Admin (Support Sam)")
+
+
+class EditDeleteTests(ChatApiCase):
+    """Each message can be edited or deleted by its side (3 Dec 2026): a delete is for both, for good."""
+
+    def test_person_edits_and_deletes_their_own(self):
+        m = self.say(self.asha, "user", "helo")
+        r = self.post(self.asha, f"chat/messages/{m.id}/edit", {"body": "hello"})
+        self.assertEqual((r.status_code, r.json()["message"]["body"], r.json()["message"]["edited"]), (200, "hello", True))
+        reply = self.say(self.asha, "admin", "Hi")
+        self.assertEqual(self.post(self.asha, f"chat/messages/{reply.id}/delete").status_code, 404)  # not theirs
+        self.assertEqual(self.post(self.asha, f"chat/messages/{m.id}/delete").json()["deleted"], m.id)
+        self.assertFalse(AppChatMessage.objects.filter(pk=m.pk).exists())
+
+    def test_agents_change_supports_messages_and_pictures_go(self):
+        mine = self.say(self.asha, "user", "question")
+        reply = self.say(self.asha, "admin", "answr", image_url="https://res.cloudinary.com/x/image/upload/a.jpg",
+                         image_public_id="syncup/chat/1/a")
+        url = f"chat/inbox/{self.asha.id}/messages"
+        self.assertEqual(self.post(self.agent, f"{url}/{mine.id}/edit", {"body": "x"}).status_code, 404)
+        self.assertEqual(self.post(self.agent, f"{url}/{reply.id}/edit", {"body": "answer"}).json()["message"]["body"], "answer")
+        self.assertEqual(self.post(self.agent, f"{url}/{reply.id}/delete").json()["deleted"], reply.id)
+        self.delete_images.assert_called_once_with(["syncup/chat/1/a"])
+        self.assertEqual(self.post(self.agent, f"{url}/{reply.id}/rename").status_code, 404)

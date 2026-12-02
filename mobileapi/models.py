@@ -1227,6 +1227,7 @@ class AppChatMessage(models.Model):
     image_height = models.PositiveIntegerField(null=True, blank=True)
     # The support agent who wrote an admin-side message (blank = the admin console, or the user's own message).
     author = models.ForeignKey(AppAccount, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    edited_at = models.DateTimeField(null=True, blank=True)  # its words were changed (shows "edited")
 
     class Meta:
         ordering = ["created_at"]
@@ -1609,6 +1610,7 @@ class PesuMessage(models.Model):
     media_name = models.CharField(max_length=120, blank=True, default="")
     media_bytes = models.BigIntegerField(null=True, blank=True)
     created_at = models.DateTimeField(default=timezone.now, db_index=True)
+    edited_at = models.DateTimeField(null=True, blank=True)  # its words were changed (shows "edited")
 
     def __str__(self):
         return f"{self.sender}: {self.text[:40] or self.media_kind}"

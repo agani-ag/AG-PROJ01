@@ -33,10 +33,21 @@
                 <label class="label" for="bLink">Link <span class="opt">optional</span></label>
                 <input class="input" id="bLink" maxlength="500" placeholder="https://…">
             </div>
+            <div class="field">
+                <label class="label" for="bStyle">Show as</label>
+                <select class="input" id="bStyle">
+                    <option value="small">A banner at the top</option>
+                    <option value="full">Full screen</option>
+                </select>
+            </div>
+            <div class="field">
+                <label class="label" for="bSeconds">Show for <span class="opt">seconds, 1–60</span></label>
+                <input class="input" id="bSeconds" type="number" min="1" max="60" step="1" value="5">
+            </div>
             <div class="field span-2">
                 <label class="label" for="bText">Message</label>
                 <textarea class="input" id="bText" rows="2" maxlength="300" placeholder="What everyone with SyncUp open sees at the top of the app"></textarea>
-                <span class="help">Shows at once on every phone that has SyncUp open. Nothing is kept: phones that open SyncUp later won't see it — use Push notifications or the App config announcement for that.</span>
+                <span class="help">Shows at once on every phone that has SyncUp open, for the seconds above — anyone can close it sooner. Nothing is kept: phones that open SyncUp later won't see it — use Push notifications or the App config announcement for that.</span>
             </div>
         </div>
         <div><button class="btn btn-primary" type="submit">{% icon "send" %}Show the banner</button></div>
@@ -90,7 +101,8 @@ document.addEventListener("DOMContentLoaded", function () {
     document.getElementById("bannerForm").addEventListener("submit", function (e) {
         e.preventDefault();
         var body = { title: document.getElementById("bTitle").value, text: document.getElementById("bText").value,
-                     link: document.getElementById("bLink").value };
+                     link: document.getElementById("bLink").value, style: document.getElementById("bStyle").value,
+                     seconds: parseInt(document.getElementById("bSeconds").value || "5", 10) };
         App.fetchJSON(URL_BANNER, { method: "POST", body: body })
             .then(function () { App.toast("The banner is on every open SyncUp now.", "success"); })
             .catch(function (err) { App.toast(err.message, "error"); });

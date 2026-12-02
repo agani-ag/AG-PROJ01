@@ -211,6 +211,43 @@ def image(request):
     return refused or sign_image(request.account.id)
 
 
+def _change(msg, body):
+    """Edit [msg]'s words ({body}) or delete it (body None) — for both sides, for good, picture too. Live at once."""
+    from . import live
+    if body is None:
+        account_id, mid, picture = msg.account_id, msg.id, msg.image_public_id
+        msg.delete()
+        if picture:
+            delete_images([picture])
+        live.chat_changed(account_id, deleted_id=mid)
+        return JsonResponse({"deleted": mid})
+    text = str(body.get("body") or "").strip()[:MAX_BODY]
+    if not text and not msg.image_url:
+        return _no("Type a message.", 400)
+    if text != msg.body:
+        msg.body = text
+        msg.edited_at = timezone.now()
+        msg.save(update_fields=["body", "edited_at"])
+        live.chat_changed(msg.account_id, msg=msg)
+    return JsonResponse({"message": chat_message_dict(msg, with_author=msg.sender == "admin")})
+
+
+@csrf_exempt
+@require_http_methods(["POST"])
+@app_token_required
+def message_change(request, message_id, action):
+    """The person's own message: POST chat/messages/<id>/edit {body} or /delete (user, 3 Dec 2026)."""
+    refused = _gate(request, agent=False)
+    if refused:
+        return refused
+    if action not in ("edit", "delete"):
+        return _no("Not found.", 404)
+    msg = AppChatMessage.objects.filter(id=message_id, account=request.account, sender="user").first()
+    if msg is None:
+        return _no("You can only change your own messages.", 404)
+    return _change(msg, None if action == "delete" else (json_body(request) or {}))
+
+
 # --------------------------------------------------------------------------- support agents
 def _target(request, account_id):
     target = get_object_or_404(AppAccount, id=account_id)
@@ -297,6 +334,22 @@ def inbox_reply(request, account_id):
     AppAccount.objects.filter(pk=target.pk).update(chat_admin_typing_until=None)
     _notify_admin_reply(target, _push_text(text, picture))
     return JsonResponse({"message": chat_message_dict(msg, with_author=True)})
+
+
+@csrf_exempt
+@require_http_methods(["POST"])
+@app_token_required
+def inbox_message_change(request, account_id, message_id, action):
+    """Support's messages in someone's chat: POST chat/inbox/<id>/messages/<mid>/edit {body} or /delete."""
+    refused = _gate(request, agent=True)
+    if refused:
+        return refused
+    if action not in ("edit", "delete"):
+        return _no("Not found.", 404)
+    msg = AppChatMessage.objects.filter(id=message_id, account_id=account_id, sender="admin").first()
+    if msg is None:
+        return _no("You can only change support's messages.", 404)
+    return _change(msg, None if action == "delete" else (json_body(request) or {}))
 
 
 @csrf_exempt

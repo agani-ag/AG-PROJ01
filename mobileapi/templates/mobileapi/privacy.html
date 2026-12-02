@@ -354,8 +354,10 @@
                         your links, reminders, support chat, partner connections, page tokens and the
                         notifications sent to you. You are signed out on every device. Data already on your
                         phones stays there until you clear it or uninstall the app.</li>
-                    <li><strong>Talk:</strong> messages and their photos, videos and voice notes are deleted
-                        after 180 days; a chat deleted by both people goes at once. <strong>Settings in Talk →
+                    <li><strong>Talk:</strong> a message you delete is deleted for both people at once, with its
+                        photo, video or voice note{% if message_days %}; read messages are deleted
+                        {{ message_days }} day{{ message_days|pluralize }} after they're sent{% endif %}; a chat
+                        deleted by both people goes at once. <strong>Settings in Talk →
                         Delete my Talk ID</strong> deletes your ID with every chat you're in. An anonymous ID nobody
                         uses for 180 days is deleted. A reported chat's copy is kept until it has been reviewed
                         (and longer only where the law requires it). Deleting your account deletes your Talk ID.</li>

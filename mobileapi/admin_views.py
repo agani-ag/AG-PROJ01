@@ -1244,7 +1244,7 @@ def _notify_chat_reply(account, body):
     )
     # Never raises; the message is saved regardless and the app picks it up on next poll/open.
     fcm.push(tokens, "New message from Admin", body[:120], source="chat", account=account,
-             data={"type": "chat"})
+             data={"type": "chat"}, silent=True)
 
 
 @superuser_required

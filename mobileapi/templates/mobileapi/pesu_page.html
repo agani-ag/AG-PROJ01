@@ -127,9 +127,10 @@
         <section>
             <h2>Your messages</h2>
             <ul class="list">
-                <li>Messages are kept on our server so they reach the other person, and are deleted after
-                    {{ message_days }} days. Photos, videos and voice notes are stored with our media provider, Cloudinary,
-                    and deleted with them.</li>
+                <li>Messages are kept on our server so they reach the other person{% if message_days %}, and are deleted
+                    {{ message_days }} day{{ message_days|pluralize }} after they're sent once they've been read{% endif %}.
+                    Photos, videos and voice notes are stored with our media provider, Cloudinary, and deleted with them.</li>
+                <li>You can edit or delete any message you sent. Deleting it removes it for both of you, for good.</li>
                 <li>Deleting a chat removes it from your list; once both people delete it, it's gone for good.</li>
                 <li>You can delete your Talk ID in Talk's settings: it removes every chat you're in and everything shared in them.
                     An anonymous ID nobody has used for {{ idle_days }} days is deleted automatically.</li>

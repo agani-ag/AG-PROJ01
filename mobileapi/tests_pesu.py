@@ -446,17 +446,40 @@ class LifecycleTests(PesuCase):
         self.assertFalse(PesuChat.objects.exists())
         self.assertIn("/resources/video/upload", self.cloud_delete.call_args.args[0])  # voice notes are "video"
 
-    def test_cleanup(self):
+    def test_cleanup_follows_the_chat_retention_and_keeps_unread(self):
         ha, a, _ = self.anon("A")
         hb, b, _ = self.anon("B")
         chat_id = self.start_chat(ha, b, "new").json()["chat"]["id"]
-        old = PesuMessage.objects.create(chat_id=chat_id, sender=a, text="old")
-        PesuMessage.objects.filter(pk=old.pk).update(created_at=timezone.now() - timedelta(days=pesu.MESSAGE_DAYS + 1))
+        long_ago = timezone.now() - timedelta(days=31)
+        read = PesuMessage.objects.create(chat_id=chat_id, sender=a, text="read")
+        unread = PesuMessage.objects.create(chat_id=chat_id, sender=a, text="unread")
+        PesuMessage.objects.filter(pk__in=[read.pk, unread.pk]).update(created_at=long_ago)
+        PesuChat.objects.filter(pk=chat_id).update(b_read=read.pk)  # B read the first one only
+        cfg = AppConfig.load()
+        cfg.cleanup_chat_days = 0  # keep forever
+        cfg.save()
+        self.assertNotIn("pesu_messages", pesu.cleanup())
+        cfg.cleanup_chat_days = 30
+        cfg.save()
         PesuUser.objects.filter(pk=b.pk).update(last_seen=timezone.now() - timedelta(days=pesu.IDLE_DAYS + 1))
         stats = pesu.cleanup()
         self.assertEqual((stats["pesu_messages"], stats["pesu_idle_ids"]), (1, 1))
+        self.assertFalse(PesuMessage.objects.filter(pk=read.pk).exists())
         self.assertTrue(PesuUser.objects.filter(pk=a.pk).exists())
         self.assertFalse(PesuUser.objects.filter(pk=b.pk).exists())
+
+    def test_edit_and_delete_my_own_messages(self):
+        ha, a, _ = self.anon("A")
+        hb, b, _ = self.anon("B")
+        chat_id = self.start_chat(ha, b, "hello").json()["chat"]["id"]
+        mid = PesuMessage.objects.get(chat_id=chat_id).id
+        r = self.call("post", f"pesu/chats/{chat_id}/messages/{mid}/edit", {"text": "hello there"}, headers=ha)
+        self.assertEqual((r.status_code, r.json()["message"]["text"], r.json()["message"]["edited"]), (200, "hello there", True))
+        # Not theirs to change.
+        self.assertEqual(self.call("post", f"pesu/chats/{chat_id}/messages/{mid}/delete", headers=hb).status_code, 404)
+        self.assertEqual(self.call("post", f"pesu/chats/{chat_id}/messages/{mid}/delete", headers=ha).json()["deleted"], mid)
+        self.assertFalse(PesuMessage.objects.filter(pk=mid).exists())  # gone for both, for good
+        self.assertEqual(self.call("post", f"pesu/chats/{chat_id}/messages/{mid}/edit", {"text": "x"}, headers=ha).status_code, 404)
 
 
 def Q_between(x, y):

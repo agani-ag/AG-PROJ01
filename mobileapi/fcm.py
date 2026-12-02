@@ -327,7 +327,7 @@ class PushResult(NamedTuple):
 
 
 def push(tokens, title, body, *, source, account=None, partner=None, link=None, device=None, site="",
-         data=None, image=None, android=None, timeout=15, log=None, save_log=True, log_body=None):
+         data=None, image=None, android=None, timeout=15, log=None, save_log=True, log_body=None, silent=False):
     """Send a push and record it in AppNotificationLog (Mobile App → Push Log).
 
     Every sender in the project calls this instead of send(), so no push goes unlogged and a
@@ -340,6 +340,8 @@ def push(tokens, title, body, *, source, account=None, partner=None, link=None, 
       log_body  text to store in place of `body`, e.g. to keep one-time codes out of the log
       device    a signed-out phone the push is for (a website push by that phone's page token)
       site      the website that sent it with a page token
+      silent    data only (title and body go as data): the app shows it itself, so it can take it off the
+                panel once the message is read in the app (chat, 3 Dec 2026)
 
     A saved log row is written before sending, so the push carries its id as data "log_id": the
     app marks that notification read on its Notifications page when the push is tapped.
@@ -377,8 +379,12 @@ def push(tokens, title, body, *, source, account=None, partner=None, link=None, 
         status = "no_devices"
     else:
         try:
-            delivered, failed = send(tokens, title, body, data=send_data, image=image,
-                                     timeout=timeout, android=android)
+            if silent:
+                delivered, failed = send_silent(tokens, dict(send_data or {}, title=title or "", body=body or ""),
+                                                timeout=timeout, priority="high")
+            else:
+                delivered, failed = send(tokens, title, body, data=send_data, image=image,
+                                         timeout=timeout, android=android)
             status = "sent" if not failed else ("partial" if delivered else "failed")
         except Exception as e:  # noqa: BLE001 — reported on the log row and to the caller
             status, error = "error", str(e)[:500]

@@ -214,8 +214,9 @@ def _notify_agents_new_message(sender_account, body):
         .values_list("fcm_token", flat=True)
     )
     # account_id: the native inbox opens that person's chat when the push is tapped (older apps ignore it).
+    # Data only: the app shows it, and takes it off the panel when the chat is read (3 Dec 2026).
     fcm.push(tokens, "New message from " + (sender_account.name or "a user"), body[:120],
-             source="chat", data={"type": "chat", "account_id": str(sender_account.pk)})
+             source="chat", data={"type": "chat", "account_id": str(sender_account.pk)}, silent=True)
 
 
 def _notify_admin_reply(target, body):
@@ -228,7 +229,7 @@ def _notify_admin_reply(target, body):
         .values_list("fcm_token", flat=True)
     )
     fcm.push(tokens, "New message from Admin", body[:120], source="chat", account=target,
-             data={"type": "chat"})
+             data={"type": "chat"}, silent=True)
 
 
 @require_http_methods(["GET"])

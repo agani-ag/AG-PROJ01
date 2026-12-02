@@ -113,6 +113,16 @@ def chat_message(msg):
     ])
 
 
+def chat_changed(account_id, msg=None, deleted_id=None):
+    """A message in a chat with admin was edited ([msg]) or deleted ([deleted_id]): both sides show it at once."""
+    from .serializers import chat_message_dict
+    if msg is not None:
+        user, agents = {"kind": "chat", "edited": chat_message_dict(msg)}, {"kind": "chat", "edited": chat_message_dict(msg, with_author=True)}
+    else:
+        user, agents = {"kind": "chat", "deleted": deleted_id}, {"kind": "chat", "deleted": deleted_id}
+    publish_many([(f"acct:{account_id}", user), ("agents", dict(agents, account=account_id))])
+
+
 def chat_read(account_id, reader):
     """Read receipts at once: [reader] "user" read support's messages (→ agents), "admin" read the person's (→ their
     apps). Carries the highest read message id (✓✓ up to there)."""
@@ -229,8 +239,16 @@ def labels(request):
 @require_POST
 @superuser_required
 def banner(request):
-    """A banner on every open app, right now: {title, text, link?}. Nothing is kept — it's for whoever is online."""
+    """A banner on every open app, right now: {title, text, link?, style: "small" | "full", seconds: 1-60 (5)}. It
+    shows that long (anyone can close it sooner). Nothing is kept — it's for whoever is online."""
     body = json_body(request) or {}
+    style = "full" if body.get("style") == "full" else "small"
+    try:
+        seconds = int(body.get("seconds") or 5)
+    except (TypeError, ValueError):
+        seconds = 5
+    if not 1 <= seconds <= 60:
+        return JsonResponse({"error": "Show it for 1 to 60 seconds."}, status=400)
     title = str(body.get("title") or "").strip()[:80]
     text = str(body.get("text") or "").strip()[:300]
     link = str(body.get("link") or "").strip()[:500]
@@ -240,6 +258,6 @@ def banner(request):
         return JsonResponse({"error": "The link must start with https://"}, status=400)
     if not configured():
         return JsonResponse({"error": "Live isn't set up."}, status=503)
-    ok = publish("all", {"kind": "banner", "title": title, "text": text, "link": link,
-                         "by": request.user.get_username(), "id": int(time.time() * 1000)})
+    ok = publish("all", {"kind": "banner", "title": title, "text": text, "link": link, "style": style,
+                         "seconds": seconds, "by": request.user.get_username(), "id": int(time.time() * 1000)})
     return JsonResponse({"ok": ok} if ok else {"error": "The relay couldn't be reached. Try again."}, status=200 if ok else 502)

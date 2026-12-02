@@ -147,6 +147,12 @@ class PublishTests(TestCase):
         self.assertEqual(r.status_code, 200)
         m = self.sent()
         self.assertEqual((m["room"], m["data"]["kind"], m["data"]["title"]), ("all", "banner", "Hi"))
+        self.assertEqual((m["data"]["style"], m["data"]["seconds"]), ("small", 5))  # the defaults
+        self.client.post("/mobile/live/banner", json.dumps({"title": "Big", "style": "full", "seconds": 60}),
+                         content_type="application/json")
+        self.assertEqual((self.sent()["data"]["style"], self.sent()["data"]["seconds"]), ("full", 60))
+        too_long = self.client.post("/mobile/live/banner", json.dumps({"title": "x", "seconds": 61}), content_type="application/json")
+        self.assertEqual(too_long.status_code, 400)
         bad = self.client.post("/mobile/live/banner", json.dumps({"title": "x", "link": "javascript:alert(1)"}),
                                content_type="application/json")
         self.assertEqual(bad.status_code, 400)
@@ -223,3 +229,17 @@ class ChatLiveTests(TestCase):
         rooms = {i["room"]: i["data"] for i in m["items"]}
         self.assertEqual((rooms[f"pesu:{peer.code}"]["msg"]["text"], rooms[f"pesu:{peer.code}"]["msg"]["mine"]), ("vanakkam", False))
         self.assertEqual((rooms[f"pesu:{me_.code}"]["what"], rooms[f"pesu:{me_.code}"]["msg"]["mine"]), ("sent", True))
+
+    def test_chat_pushes_are_data_only_and_still_logged(self):
+        from unittest import mock
+
+        from . import fcm
+        with mock.patch.object(fcm, "is_configured", return_value=True), \
+                mock.patch.object(fcm, "send_silent", return_value=(1, 0)) as silent, \
+                mock.patch.object(fcm, "send") as shown:
+            r = fcm.push(["tok"], "New message from Admin", "Hello", source="chat", data={"type": "chat"}, silent=True)
+        shown.assert_not_called()
+        data = silent.call_args.args[1]
+        self.assertEqual((data["type"], data["title"], data["body"]), ("chat", "New message from Admin", "Hello"))
+        self.assertEqual(silent.call_args.kwargs["priority"], "high")
+        self.assertEqual((r.status, r.log.source), ("sent", "chat"))  # still in the Push Log
