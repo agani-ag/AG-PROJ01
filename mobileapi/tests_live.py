@@ -252,3 +252,29 @@ class ChatLiveTests(TestCase):
         self.assertEqual((data["type"], data["title"], data["body"]), ("chat", "New message from Admin", "Hello"))
         self.assertEqual(silent.call_args.kwargs["priority"], "high")
         self.assertEqual((r.status, r.log.source), ("sent", "chat"))  # still in the Push Log
+
+
+@override_settings(**LIVE)
+class AccountAboutLiveTests(TestCase):
+    """The admin changes someone's date of birth (or gender): their open apps are told at once."""
+
+    def setUp(self):
+        from unittest import mock
+        p = mock.patch("mobileapi.live.requests.post")
+        self.post = p.start()
+        self.post.return_value.status_code = 200
+        self.addCleanup(p.stop)
+
+    def test_date_of_birth_change_tells_the_accounts_phones(self):
+        a = AppAccount.objects.create(name="Asha", email="asha@example.org")
+        self.post.reset_mock()
+        with self.captureOnCommitCallbacks(execute=True):
+            a.date_of_birth = date(1990, 1, 2)
+            a.save()
+        m = json.loads(self.post.call_args.kwargs["data"].decode())
+        self.assertEqual((m["room"], m["data"]), (f"acct:{a.id}", {"kind": "sync", "what": "account"}))
+        self.post.reset_mock()
+        with self.captureOnCommitCallbacks(execute=True):
+            a.name = "Asha K"  # something else: nothing sent
+            a.save()
+        self.post.assert_not_called()
