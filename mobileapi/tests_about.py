@@ -18,15 +18,16 @@ class AboutTests(TestCase):
     def post(self, body):
         return self.client.post("/app/v1/account/about", json.dumps(body), content_type="application/json", **self.auth)
 
-    def test_date_of_birth_once_and_gender_any_time(self):
+    def test_date_of_birth_and_gender_change_any_time(self):
         r = self.post({"date_of_birth": "1994-07-15", "gender": "female"})
         self.assertEqual(r.status_code, 200)
         self.assertEqual((r.json()["user"]["date_of_birth"], r.json()["user"]["gender"]), ("1994-07-15", "female"))
         self.assertEqual(self.post({"date_of_birth": "1994-07-15"}).status_code, 200)         # the same again is fine
-        self.assertEqual(self.post({"date_of_birth": "2001-01-01"}).status_code, 409)         # can't be changed here
+        r = self.post({"date_of_birth": "2001-01-01"})                                          # changed by the person
+        self.assertEqual((r.status_code, r.json()["user"]["date_of_birth"]), (200, "2001-01-01"))
         self.assertEqual(self.post({"gender": "male"}).json()["user"]["gender"], "male")
         self.account.refresh_from_db()
-        self.assertEqual((self.account.date_of_birth, self.account.gender), (date(1994, 7, 15), "male"))
+        self.assertEqual((self.account.date_of_birth, self.account.gender), (date(2001, 1, 1), "male"))
 
     def test_bad_values(self):
         tomorrow = (timezone.localdate() + timedelta(days=1)).isoformat()

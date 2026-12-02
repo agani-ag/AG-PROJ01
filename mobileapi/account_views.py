@@ -159,8 +159,8 @@ def profile_update(request):
 @app_token_required
 def about_update(request):
     """About the person: {date_of_birth?: "YYYY-MM-DD", gender?: "female" | "male" | "other"}. Asked by the app the
-    first time Pesu or Cycle opens. The date of birth is set once (Pesu's 18+ check depends on it) — only an admin
-    can change it after that; gender can be changed. Returns the updated user."""
+    first time Pesu or Cycle opens; the person can change both any time, no admin needed (user, 3 Dec 2026).
+    Returns the updated user."""
     data = json_body(request)
     if data is None:
         return _bad("Invalid JSON")
@@ -174,9 +174,7 @@ def about_update(request):
         today = timezone.localdate()
         if born > today or age_on(born, today) > 120:
             return _bad("Enter a valid date of birth")
-        if account.date_of_birth and account.date_of_birth != born:
-            return _bad("Your date of birth is already saved. Ask support to change it.", status=409)
-        if not account.date_of_birth:
+        if born != account.date_of_birth:
             account.date_of_birth = born
             fields.append("date_of_birth")
     if "gender" in data:

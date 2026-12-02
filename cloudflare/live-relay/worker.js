@@ -19,8 +19,8 @@
 
 const MAX_MESSAGE = 8 * 1024;     // bytes: signals only
 const MAX_ROOMS = 50;             // rooms one socket listens to
-const BURST = 40;                 // messages a socket may send at once…
-const REFILL_PER_SEC = 4;         // …and per second after that
+const BURST = 80;                 // messages a socket may send at once…
+const REFILL_PER_SEC = 30;        // …and per second after that (the remote's pointer sends 25 a second)
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
