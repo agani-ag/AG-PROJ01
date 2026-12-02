@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Pesu report{% endblock %}
+{% block title %}Talk report{% endblock %}
 
 {% block content %}
 <style>
@@ -13,7 +13,7 @@
 </style>
 <div class="page-head">
     <div class="titles">
-        <a class="back" href="{% url 'mobile_pesu' %}">{% icon "arrow-left" "icon-sm" %}Pesu</a>
+        <a class="back" href="{% url 'mobile_pesu' %}">{% icon "arrow-left" "icon-sm" %}Talk</a>
         <h1>{{ report.get_reason_display }}</h1>
         <p class="page-sub">Reported {{ report.created_at|date:"j M Y, H:i" }} · {% if report.status == "open" %}<span class="badge badge-warning">Open</span>{% elif report.status == "banned" %}<span class="badge badge-danger">Banned</span>{% else %}<span class="badge">Dismissed</span>{% endif %}</p>
     </div>

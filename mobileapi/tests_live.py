@@ -163,4 +163,63 @@ class PublishTests(TestCase):
         ]}), content_type="application/json").json()
         rows = r["rows"]
         self.assertEqual(rows[0], {"who": "Asha", "account_id": a.id, "device": "Pixel 9", "version": "11", "device_id": d.id})
-        self.assertEqual([x["who"] for x in rows[1:]], ["Pesu ABCD-2345 · Kavi", "Signed out"])
+        self.assertEqual([x["who"] for x in rows[1:]], ["Signed out", "Talk ABCD-2345 · Kavi"])
+
+
+@override_settings(**LIVE)
+class ChatLiveTests(TestCase):
+    """Chats over SyncUp Live (3 Dec 2026): the server sends each new message itself and read receipts, signed."""
+
+    def setUp(self):
+        from unittest import mock
+        p = mock.patch("mobileapi.live.requests.post")
+        self.post = p.start()
+        self.post.return_value.status_code = 200
+        self.addCleanup(p.stop)
+
+    def bodies(self):
+        return [json.loads(c.kwargs["data"].decode()) for c in self.post.call_args_list]
+
+    def test_publish_many_is_one_call_and_falls_back_for_an_old_relay(self):
+        self.assertTrue(live.publish_many([("acct:1", {"a": 1}), (None, {"skip": 1}), ("agents", {"b": 2})]))
+        (m,) = self.bodies()
+        self.assertEqual(m["items"], [{"room": "acct:1", "data": {"a": 1}}, {"room": "agents", "data": {"b": 2}}])
+        self.post.reset_mock()
+        self.post.return_value.status_code = 400  # a relay from before batches
+        live.publish_many([("acct:1", {"a": 1}), ("agents", {"b": 2})])
+        self.assertEqual([b.get("room") for b in self.bodies()], [None, "acct:1", "agents"])
+
+    def test_a_huge_message_goes_without_itself(self):
+        live.publish_many([("acct:1", {"kind": "chat", "msg": {"body": "x" * 70_000}})])
+        self.assertEqual(self.bodies()[0]["items"][0]["data"], {"kind": "chat"})
+
+    def test_new_chat_message_and_read_receipts(self):
+        from .chat_views import mark_user_read
+        from .models import AppChatMessage
+        person = AppAccount.objects.create(name="Asha", email="asha@example.org")
+        with self.captureOnCommitCallbacks(execute=True):
+            msg = AppChatMessage.objects.create(account=person, sender="user", body="Hello", read_by_user=True)
+        (m,) = self.bodies()
+        rooms = {i["room"]: i["data"] for i in m["items"]}
+        self.assertEqual(rooms[f"acct:{person.id}"]["msg"]["body"], "Hello")
+        self.assertEqual((rooms["agents"]["account"], rooms["agents"]["msg"]["id"]), (person.id, msg.id))
+        self.post.reset_mock()
+        mark_user_read(person)  # support opened it: ✓✓ on the person's phone
+        m = self.bodies()[0]
+        self.assertEqual((m["room"], m["data"]), (f"acct:{person.id}", {"kind": "chat", "read": msg.id}))
+        self.post.reset_mock()
+        mark_user_read(person)  # nothing new read: nothing sent
+        self.assertEqual(self.bodies(), [])
+
+    def test_pesu_message_goes_to_both_sides_with_itself(self):
+        from . import pesu
+        from .models import PesuChat
+        me_ = PesuUser.objects.create(adult_at=timezone.now(), name="Me")
+        peer = PesuUser.objects.create(adult_at=timezone.now(), name="Peer")
+        chat = PesuChat.objects.create(a=me_, b=peer)
+        msg, refused = pesu._post(me_, chat, {"text": "vanakkam"})
+        self.assertIsNone(refused)
+        m = self.bodies()[0]
+        rooms = {i["room"]: i["data"] for i in m["items"]}
+        self.assertEqual((rooms[f"pesu:{peer.code}"]["msg"]["text"], rooms[f"pesu:{peer.code}"]["msg"]["mine"]), ("vanakkam", False))
+        self.assertEqual((rooms[f"pesu:{me_.code}"]["what"], rooms[f"pesu:{me_.code}"]["msg"]["mine"]), ("sent", True))

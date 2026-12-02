@@ -157,10 +157,10 @@
                    you in and identify your account. Your password is sent over an encrypted (HTTPS)
                    connection and stored by our backend only as a secure hash. On your device, your session
                    token and optional app-lock PIN are kept in encrypted storage.</p>
-                <p class="block"><strong>Date of birth and gender (asked when you first open Pesu or Cycle).</strong>
-                   Your date of birth checks that you're 18 or over for Pesu, and helps Cycle with age-related tips;
+                <p class="block"><strong>Date of birth and gender (asked when you first open Talk or Cycle).</strong>
+                   Your date of birth checks that you're 18 or over for Talk, and helps Cycle with age-related tips;
                    your gender tells Cycle whether the diary is yours or for someone you care for. Signed in, they're
-                   saved with your account so every phone knows them; signed out, they stay on your phone only (Pesu
+                   saved with your account so every phone knows them; signed out, they stay on your phone only (Talk
                    checks your age when you set it up, without keeping your date of birth). They're never used for
                    advertising or shared. Your date of birth can't be changed in the app once saved — contact us to
                    correct it.</p>
@@ -194,15 +194,15 @@
                 <p class="block"><strong>Chat with support.</strong> Messages you send to the SyncUp team, and any
                    picture you attach, are stored on our servers (pictures with <strong>Cloudinary</strong>) so
                    support can answer you. Only SyncUp's support staff can read them.</p>
-                <p class="block"><strong>Pesu (chat with other people, 18+).</strong> If you use Pesu you get an
-                   anonymous Pesu ID; you can add a name to show. Signed in, your ID is tied to your account, and
+                <p class="block"><strong>Talk (chat with other people, 18+).</strong> If you use Talk you get an
+                   anonymous Talk ID; you can add a name to show. Signed in, your ID is tied to your account, and
                    people who know your email or phone number can send you a request (you can turn that off).
                    Your messages, photos, videos and voice notes are stored on our servers (media with
                    <strong>Cloudinary</strong>) so they reach the people you chat with, and are deleted after 180
                    days. <strong>SyncUp staff can read a chat only when someone reports it</strong> — the report
                    keeps a copy of its latest messages to review. We also keep who you blocked and reports you
                    made. Pushes about new messages carry no message text. See the
-                   <a href="{% url 'pesu_terms' %}">Pesu rules</a>.</p>
+                   <a href="{% url 'pesu_terms' %}">Talk rules</a>.</p>
 
                 <p class="block"><strong>Device information (automatic, for every install).</strong> A per-installation
                    identifier, a Firebase Cloud Messaging (FCM) push token, the app version, Android version,
@@ -227,7 +227,7 @@
                    enable it with the password it gave you, and you can turn it off at any time.</p>
                 <p class="block"><strong>Camera, microphone, location and physical activity (only when a feature needs
                    them).</strong> Android asks you before any of these is used, and you can say no.
-                   <strong>None of them is sent to or stored on our servers</strong>, apart from a Pesu voice
+                   <strong>None of them is sent to or stored on our servers</strong>, apart from a Talk voice
                    note you record and send.</p>
                 <ul class="list">
                     <li><strong>Camera:</strong> the Sensors tools that look through the camera (for
@@ -236,7 +236,7 @@
                     <li><strong>Microphone:</strong> Walkie Talkie (in a channel or a SyncUp Group) sends
                         your voice only while you talk, straight to the nearby phones you chose — never to
                         our servers, and it is not recorded. The Sensors sound meter measures loudness on
-                        your phone. In Pesu, a voice note is recorded only while you record it, and is sent as a
+                        your phone. In Talk, a voice note is recorded only while you record it, and is sent as a
                         message only when you send it.</li>
                     <li><strong>Location:</strong> the Sensors tools that need GPS (speed, height, GPS
                         status) and, on older Android versions, finding nearby phones for SyncUp Share and
@@ -354,11 +354,11 @@
                         your links, reminders, support chat, partner connections, page tokens and the
                         notifications sent to you. You are signed out on every device. Data already on your
                         phones stays there until you clear it or uninstall the app.</li>
-                    <li><strong>Pesu:</strong> messages and their photos, videos and voice notes are deleted
-                        after 180 days; a chat deleted by both people goes at once. <strong>Settings in Pesu →
-                        Delete my Pesu ID</strong> deletes your ID with every chat you're in. An anonymous ID nobody
+                    <li><strong>Talk:</strong> messages and their photos, videos and voice notes are deleted
+                        after 180 days; a chat deleted by both people goes at once. <strong>Settings in Talk →
+                        Delete my Talk ID</strong> deletes your ID with every chat you're in. An anonymous ID nobody
                         uses for 180 days is deleted. A reported chat's copy is kept until it has been reviewed
-                        (and longer only where the law requires it). Deleting your account deletes your Pesu ID.</li>
+                        (and longer only where the law requires it). Deleting your account deletes your Talk ID.</li>
                     <li><strong>Cloud files</strong> are kept until you delete them; a file you delete in Cloud is
                         removed from Cloudinary straight away. When your account is deleted, its Cloud files are
                         listed for deletion at once and removed from Cloudinary by an administrator.</li>
@@ -375,7 +375,7 @@
             <section id="children">
                 <h2><span class="num">7.</span> Children</h2>
                 <p>SyncUp is intended for business use and is not directed to children under 13 (or the
-                   minimum age in your jurisdiction). Pesu, our chat with other people, is only for people aged
+                   minimum age in your jurisdiction). Talk, our chat with other people, is only for people aged
                    18 or over. Read our <a href="{% url 'child_safety' %}">Child Safety Standards</a>.</p>
             </section>
 
@@ -385,7 +385,7 @@
                     <li><strong>Camera</strong><span class="sr-only"> — </span><span class="def">the Sensors tools that use the camera, and in-app pages
                         that ask. Never sent to us.</span></li>
                     <li><strong>Microphone</strong><span class="sr-only"> — </span><span class="def">Walkie Talkie (to the nearby phones you chose), the
-                        Sensors sound meter, Pesu voice notes (sent only when you send one), and in-app pages that ask.</span></li>
+                        Sensors sound meter, Talk voice notes (sent only when you send one), and in-app pages that ask.</span></li>
                     <li><strong>Location</strong><span class="sr-only"> — </span><span class="def">the Sensors GPS tools, finding nearby phones on older
                         Android versions, and in-app pages that ask. Used on your phone; not collected by
                         us.</span></li>

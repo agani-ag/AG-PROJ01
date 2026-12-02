@@ -72,6 +72,61 @@ def publish(room, data, timeout=(3, 5)):
         return False
 
 
+FAST = (2, 3)  # chat signals: never hold a send for long
+
+
+def publish_many(items, timeout=FAST):
+    """Several (room, data) in one call to the relay (user, 3 Dec 2026: chats over SyncUp Live, quick). A body too big
+    for a signal drops the message itself (the apps then fetch it); an older relay gets them one by one."""
+    items = [(room, data) for room, data in items if room]
+    if not items or not configured():
+        return False
+
+    def body_of(rows):
+        return json.dumps({"items": [{"room": r, "data": d} for r, d in rows], "ts": int(time.time())},
+                          separators=(",", ":"))
+
+    body = body_of(items)
+    if len(body.encode()) > 60_000:
+        items = [(r, {k: v for k, v in d.items() if k != "msg"}) for r, d in items]
+        body = body_of(items)
+    sig = hmac.new(settings.LIVE_SECRET.encode(), body.encode(), hashlib.sha256).hexdigest()
+    try:
+        r = requests.post(f"{_http_base()}/publish", data=body.encode(), timeout=timeout,
+                          headers={"Content-Type": "application/json", "X-Live-Signature": sig})
+        if r.status_code == 400:  # a relay from before batches: one by one
+            return all([publish(room, data, timeout) for room, data in items])
+        r.raise_for_status()
+        return True
+    except Exception as e:  # noqa: BLE001
+        logger.info("Live publish failed: %s", e)
+        return False
+
+
+def chat_message(msg):
+    """A new message in a chat with admin — the message itself — to the person's open apps and to every support
+    agent and the console, so it shows at once without a fetch. Sent for every new message (signals.py)."""
+    from .serializers import chat_message_dict
+    publish_many([
+        (f"acct:{msg.account_id}", {"kind": "chat", "msg": chat_message_dict(msg)}),
+        ("agents", {"kind": "chat", "account": msg.account_id, "msg": chat_message_dict(msg, with_author=True)}),
+    ])
+
+
+def chat_read(account_id, reader):
+    """Read receipts at once: [reader] "user" read support's messages (→ agents), "admin" read the person's (→ their
+    apps). Carries the highest read message id (✓✓ up to there)."""
+    from django.db.models import Max
+
+    from .models import AppChatMessage
+    sender, flag = ("admin", "read_by_user") if reader == "user" else ("user", "read_by_admin")
+    upto = AppChatMessage.objects.filter(account_id=account_id, sender=sender, **{flag: True}).aggregate(m=Max("id"))["m"] or 0
+    if reader == "user":
+        publish("agents", {"kind": "chat", "account": account_id, "read": upto}, timeout=FAST)
+    else:
+        publish(f"acct:{account_id}", {"kind": "chat", "read": upto}, timeout=FAST)
+
+
 def config_changed():
     """An admin switch changed (chat, Radio, Pesu, App config): open apps fetch the config at once."""
     publish("all", {"kind": "config"})
@@ -164,7 +219,7 @@ def labels(request):
             who, account_id = a.name or a.email or a.phone or f"Account {a.id}", a.id
         elif sub.startswith("pesu:") and sub[5:] in pesus:
             u = pesus[sub[5:]]
-            who = f"Pesu {u.shown_code}" + (f" · {u.name}" if u.name else "")
+            who = f"Talk {u.shown_code}" + (f" · {u.name}" if u.name else "")
         rows.append({"who": who, "account_id": account_id, "device": d.device_model if d else "",
                      "version": d.app_version if d else "", "device_id": d.id if d else None})
     rows.sort(key=lambda r: (r["account_id"] is None, r["who"].lower()))

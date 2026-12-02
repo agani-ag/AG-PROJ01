@@ -18,6 +18,8 @@
 // body with LIVE_SECRET; older than a minute is refused) — e.g. "the settings changed" to everyone.
 
 const MAX_MESSAGE = 8 * 1024;     // bytes: signals only
+const MAX_PUBLISH = 64 * 1024;    // the server's own signed signals (a chat message itself, to a few rooms)
+const MAX_ITEMS = 10;             // rooms in one server publish
 const MAX_ROOMS = 50;             // rooms one socket listens to
 const BURST = 80;                 // messages a socket may send at once…
 const REFILL_PER_SEC = 30;        // …and per second after that (the remote's pointer sends 25 a second)
@@ -65,12 +67,15 @@ export default {
     if (url.pathname === "/health") return new Response("ok", { headers: { "Cache-Control": "no-store" } });
     if (url.pathname === "/publish" && request.method === "POST") {
       const body = await request.text();
-      if (body.length > MAX_MESSAGE || !(await verifyBody(body, request.headers.get("X-Live-Signature"), env.LIVE_SECRET))) {
+      if (body.length > MAX_PUBLISH || !(await verifyBody(body, request.headers.get("X-Live-Signature"), env.LIVE_SECRET))) {
         return new Response("Bad signature", { status: 401 });
       }
       let m;
       try { m = JSON.parse(body); } catch { return new Response("Not JSON", { status: 400 }); }
-      if (typeof m.room !== "string" || !m.room || !(Math.abs(Date.now() / 1000 - (m.ts || 0)) < 60)) {
+      // One room ({room, data}) or several at once ({items: [{room, data}…]}): one call from the server.
+      const items = Array.isArray(m.items) ? m.items : [{ room: m.room, data: m.data }];
+      if (!items.length || items.length > MAX_ITEMS || items.some((i) => !i || typeof i.room !== "string" || !i.room)
+          || !(Math.abs(Date.now() / 1000 - (m.ts || 0)) < 60)) {
         return new Response("Bad message", { status: 400 });
       }
       const hub = env.HUB.get(env.HUB.idFromName("hub"));
@@ -99,7 +104,9 @@ export class Hub {
   async fetch(request) {
     if (new URL(request.url).pathname === "/publish") {
       const m = JSON.parse(await request.text());
-      const sent = this.send(null, m.room, JSON.stringify({ t: "msg", room: m.room, from: "server", data: m.data ?? null }));
+      const items = Array.isArray(m.items) ? m.items : [{ room: m.room, data: m.data }];
+      let sent = 0;
+      for (const i of items) sent += this.send(null, i.room, JSON.stringify({ t: "msg", room: i.room, from: "server", data: i.data ?? null }));
       return new Response(JSON.stringify({ sent }), { headers: { "Content-Type": "application/json" } });
     }
     const claims = JSON.parse(request.headers.get("X-Live-Claims") || "{}");

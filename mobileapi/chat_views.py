@@ -41,9 +41,21 @@ def _session_account(request):
 
 
 def _mark_admin_read(account):
-    AppChatMessage.objects.filter(
+    """The person read support's messages: ✓✓ for the agents at once (SyncUp Live)."""
+    n = AppChatMessage.objects.filter(
         account=account, sender="admin", read_by_user=False,
     ).update(read_by_user=True)
+    if n:
+        from . import live
+        live.chat_read(account.id, "user")
+
+
+def mark_user_read(account):
+    """Support read the person's messages: ✓✓ on their phone at once (SyncUp Live)."""
+    n = AppChatMessage.objects.filter(account=account, sender="user", read_by_admin=False).update(read_by_admin=True)
+    if n:
+        from . import live
+        live.chat_read(account.id, "admin")
 
 
 def _touch_presence(account):
@@ -284,7 +296,7 @@ def chat_inbox_thread(request, account_id):
     if since and since.isdigit():
         qs = qs.filter(id__gt=int(since))
     rows = [chat_message_dict(m) for m in qs]
-    AppChatMessage.objects.filter(account=target, sender="user", read_by_admin=False).update(read_by_admin=True)
+    mark_user_read(target)
     # Agent is viewing this thread → the end user sees the "admin active" dot; and the agent
     # is marked active so they aren't pinged for new messages while looking.
     AppAccount.objects.filter(pk=target.pk).update(admin_last_seen_at=timezone.now())

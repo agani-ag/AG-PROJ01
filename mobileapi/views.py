@@ -813,7 +813,7 @@ def sync(request):
 GO_KINDS = {
     "decide": ("Decide together", "Join this room in SyncUp to toss, spin and pick together.", 6),
     "drop": ("A file for you", "Open SyncUp to get this file (it works for a day).", 6),
-    "pesu": ("Message me on Pesu", "Open SyncUp to start a Pesu chat with this ID.", 8),
+    "pesu": ("Message me on Talk", "Open SyncUp to start a Talk chat with this ID.", 8),
 }
 
 

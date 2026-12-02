@@ -11,6 +11,7 @@ class MobileapiConfig(AppConfig):
     def ready(self):
         # Register the SQLite hardening once the app is loaded.
         _ = _apply_sqlite_pragmas
+        from . import signals  # noqa: F401 — new chat messages go out over SyncUp Live
 
 
 @receiver(connection_created)

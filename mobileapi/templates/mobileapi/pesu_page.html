@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="color-scheme" content="only light">
     <meta name="theme-color" content="#ffffff">
-    <title>{% if page == "child" %}Child Safety Standards{% else %}Pesu Rules{% endif %} — {{ company_name }} (SyncUp)</title>
+    <title>{% if page == "child" %}Child Safety Standards{% else %}Talk Rules{% endif %} — {{ company_name }} (SyncUp)</title>
     <meta name="robots" content="index, follow">
     <style>
         /* The privacy page's colours (light only: a WebView must not darken it). */
@@ -61,14 +61,14 @@
             <h2>Zero tolerance</h2>
             <p>SyncUp does not allow child sexual abuse material (CSAM) or any content or behaviour that sexually exploits,
                abuses or endangers children — including grooming, sexualising minors, sextortion and trafficking. This applies
-               everywhere in the app, including Pesu chats, the chat with support and anything shared through it.</p>
-            <p>Pesu, SyncUp's chat with other people, is only for people aged 18 or over. Everyone confirms their age and
-               agrees to the <a href="{% url 'pesu_terms' %}">Pesu rules</a> before they can use it.</p>
+               everywhere in the app, including Talk chats, the chat with support and anything shared through it.</p>
+            <p>Talk, SyncUp's chat with other people, is only for people aged 18 or over. Everyone confirms their age and
+               agrees to the <a href="{% url 'pesu_terms' %}">Talk rules</a> before they can use it.</p>
         </section>
         <section>
             <h2>How to report</h2>
             <ul class="list">
-                <li><strong>In the app:</strong> in any Pesu chat, open the menu and choose <strong>Report</strong>, then
+                <li><strong>In the app:</strong> in any Talk chat, open the menu and choose <strong>Report</strong>, then
                     <strong>“A child may be at risk”</strong>. You can block the person at the same time.</li>
                 <li><strong>By email:</strong> write to <a href="mailto:{{ contact_email }}">{{ contact_email }}</a>.</li>
                 <li>If a child is in immediate danger, contact your local police first. In India, you can also report at
@@ -81,7 +81,7 @@
             <ul class="list">
                 <li>A report keeps a copy of the reported chat's latest messages, so it can be reviewed even if the other person
                     deletes it. Reports about children are reviewed first.</li>
-                <li>We remove the content, and suspend the person's Pesu ID and the phone it was made on.</li>
+                <li>We remove the content, and suspend the person's Talk ID and the phone it was made on.</li>
                 <li>We report child sexual abuse material and exploitation to the relevant authorities — in India the National
                     Cyber Crime Reporting Portal, and NCMEC where applicable — and keep the evidence they need, as the law requires.</li>
                 <li>We comply with the child-safety laws that apply to us, and cooperate with law enforcement requests.</li>
@@ -95,13 +95,13 @@
     </div>
 {% else %}
     <div class="hero">
-        <h1>Pesu Rules</h1>
-        <p>Pesu is SyncUp's chat with other people. Using it means you agree to these rules.</p>
+        <h1>Talk Rules</h1>
+        <p>Talk is SyncUp's chat with other people. Using it means you agree to these rules.</p>
     </div>
     <div class="article">
         <section>
-            <h2>Who can use Pesu</h2>
-            <p>You must be <strong>18 or over</strong>. You get an anonymous Pesu ID; anyone you give it to can message you.
+            <h2>Who can use Talk</h2>
+            <p>You must be <strong>18 or over</strong>. You get an anonymous Talk ID; anyone you give it to can message you.
                If you're signed in, people who know your email or phone number can also send you a request, which you can
                accept or decline. You can turn that off, and you can make everyone new send a request first.</p>
         </section>
@@ -122,7 +122,7 @@
             <h2>Block and report</h2>
             <p>In any chat you can <strong>block</strong> the person (they can't message you any more) and
                <strong>report</strong> the chat. A report sends us that chat's latest messages — the only chats we can read.
-               We may suspend a Pesu ID, and the phone it was made on, for breaking these rules.</p>
+               We may suspend a Talk ID, and the phone it was made on, for breaking these rules.</p>
         </section>
         <section>
             <h2>Your messages</h2>
@@ -131,7 +131,7 @@
                     {{ message_days }} days. Photos, videos and voice notes are stored with our media provider, Cloudinary,
                     and deleted with them.</li>
                 <li>Deleting a chat removes it from your list; once both people delete it, it's gone for good.</li>
-                <li>You can delete your Pesu ID in Pesu's settings: it removes every chat you're in and everything shared in them.
+                <li>You can delete your Talk ID in Talk's settings: it removes every chat you're in and everything shared in them.
                     An anonymous ID nobody has used for {{ idle_days }} days is deleted automatically.</li>
                 <li>Anything you send can be saved by the person you send it to. Don't share what you wouldn't want kept.</li>
             </ul>

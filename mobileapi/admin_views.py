@@ -1267,6 +1267,12 @@ def chats(request):
     return render(request, "mobileapi/chats.html", {"accounts": accounts, "start_chat": start_chat})
 
 
+def _console_read(account):
+    """The console opened a chat: the person's messages are read — their ✓✓ turns at once (SyncUp Live)."""
+    from .chat_views import mark_user_read
+    mark_user_read(account)
+
+
 @superuser_required
 def chat_detail(request, account_id):
     """View a single account's thread and reply. A reply pushes an FCM nudge to their devices."""
@@ -1282,7 +1288,7 @@ def chat_detail(request, account_id):
             messages.success(request, "Reply sent.")
         return redirect("mobile_chat_detail", account_id=account.id)
     # Opening the thread marks the user's messages as read by admin.
-    AppChatMessage.objects.filter(account=account, sender="user", read_by_admin=False).update(read_by_admin=True)
+    _console_read(account)
     return render(request, "mobileapi/chat_detail.html", {
         "account": account,
         "msgs": account.chat_messages.all(),
@@ -1353,7 +1359,7 @@ def chat_thread_json(request, account_id):
     if since and since.isdigit():
         qs = qs.filter(id__gt=int(since))
     rows = [chat_message_dict(m, with_author=True) for m in qs.select_related("author")]
-    AppChatMessage.objects.filter(account=account, sender="user", read_by_admin=False).update(read_by_admin=True)
+    _console_read(account)
     # The admin is viewing this thread → stamp presence (shows the user an "admin active" dot).
     AppAccount.objects.filter(pk=account.pk).update(admin_last_seen_at=timezone.now())
     # Highest admin message the user has already read → drives read receipts (✓ vs ✓✓).

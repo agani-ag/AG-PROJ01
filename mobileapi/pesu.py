@@ -2,7 +2,7 @@
 
 Who's who:
   * every person has an anonymous Pesu ID (8 letters/digits, shown ABCD-EFGH) — anyone with it can message them;
-  * signed out, the phone holds a secret key for its ID ("X-Pesu-Key: <code>.<secret>"; only a hash is kept);
+  * signed out, the phone holds a secret key for its ID ("X-Talk-Key: <code>.<secret>"; only a hash is kept);
   * signed in, the person IS their account's Pesu user and the sign-in token is enough — the same ID on every
     phone. A phone that had an anonymous ID when it signed in brings it along: it becomes the account's ID, or,
     when the account already has one, its chats move over (merge) and the anonymous ID goes;
@@ -41,7 +41,7 @@ from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 
-from . import cloud_api, fcm
+from . import cloud_api, fcm, live
 from .auth import _extract_bearer, json_body
 from .identity import normalize_email, normalize_phone
 from .models import (AppAccount, AppAuthToken, AppConfig, AppDevice, PesuBlock, PesuChat, PesuMessage,
@@ -125,14 +125,14 @@ def pesu_api(need_user=True, allow_banned=False):
         @wraps(view)
         def wrapper(request, *args, **kwargs):
             if not AppConfig.load().pesu_enabled:
-                return _no("Pesu is switched off right now.", 403, off=True)
+                return _no("Talk is switched off right now.", 403, off=True)
             user, account, refused = _resolve(request)
             if refused:
                 return refused
             if need_user and user is None:
-                return _no("Set up Pesu first.", 404, setup=True)
+                return _no("Set up Talk first.", 404, setup=True)
             if user is not None and user.banned_at and not allow_banned:
-                return _no("Your Pesu ID was suspended for breaking the rules.", 403, banned=True)
+                return _no("Your Talk ID was suspended for breaking the rules.", 403, banned=True)
             if user is not None and timezone.now() - user.last_seen > timedelta(minutes=1):
                 PesuUser.objects.filter(pk=user.pk).update(last_seen=timezone.now())
             request.pesu, request.pesu_account = user, account
@@ -197,14 +197,17 @@ def _tokens(user):
     return list(qs.values_list("fcm_token", flat=True).distinct())
 
 
-def nudge(user, chat, what):
-    """Tell [user]'s phones something changed in [chat] ("message", "request", "accepted"). Never fails a request."""
+def nudge(user, chat, what, live_too=True):
+    """Tell [user]'s phones something changed in [chat] ("message", "request", "accepted"): at once through SyncUp
+    Live to the open ones, and a silent push for the rest. Never fails a request."""
     if user.banned_at:
         return
+    if live_too:
+        live.publish(f"pesu:{user.code}", {"kind": "pesu", "chat": chat.id, "what": what}, timeout=live.FAST)
     try:
         fcm.send_silent(_tokens(user), {"type": "pesu", "chat": str(chat.id), "what": what}, priority="high")
     except Exception as e:  # noqa: BLE001 — Firebase not set up locally, network trouble…
-        logger.info("Pesu push not sent: %s", e)
+        logger.info("Talk push not sent: %s", e)
 
 
 # --------------------------------------------------------------------------- media (Cloudinary)
@@ -275,7 +278,7 @@ def delete_media(messages_qs):
                 r.raise_for_status()
                 gone += len(chunk)
             except Exception as e:  # noqa: BLE001
-                logger.warning("Couldn't delete %s Pesu upload(s) from Cloudinary: %s", len(chunk), e)
+                logger.warning("Couldn't delete %s Talk upload(s) from Cloudinary: %s", len(chunk), e)
     return gone
 
 
@@ -315,9 +318,9 @@ def me(request):
     user = request.pesu
     if request.method == "POST":
         if user is None:
-            return _no("Set up Pesu first.", 404, setup=True)
+            return _no("Set up Talk first.", 404, setup=True)
         if user.banned_at:
-            return _no("Your Pesu ID was suspended for breaking the rules.", 403, banned=True)
+            return _no("Your Talk ID was suspended for breaking the rules.", 403, banned=True)
         body = json_body(request) or {}
         fields = []
         if "name" in body:
@@ -354,9 +357,9 @@ def start(request):
         if account is not None:  # signed in without one yet: it's the account's from now on
             AppAccount.objects.filter(pk=account.pk, date_of_birth__isnull=True).update(date_of_birth=born)
     if age_on(born, timezone.localdate()) < ADULT:
-        return _no("Pesu is only for people aged 18 or over.", 403, under_age=True)
+        return _no("Talk is only for people aged 18 or over.", 403, under_age=True)
     if body.get("terms") is not True:
-        return _no("Please agree to the Pesu rules.", 400)
+        return _no("Please agree to the Talk rules.", 400)
     device = None
     device_id, device_secret = str(body.get("device_id") or ""), str(body.get("device_secret") or "")
     if device_id:
@@ -364,14 +367,14 @@ def start(request):
         if d and d.device_secret and hmac.compare_digest(d.device_secret, device_secret):
             device = d
     if device is not None and PesuUser.objects.filter(device=device, banned_at__isnull=False).exists():
-        return _no("Pesu isn't available on this phone.", 403, banned=True)
+        return _no("Talk isn't available on this phone.", 403, banned=True)
     name = str(body.get("name") or "").strip()[:MAX_NAME]
     if account is not None:
         user = request.pesu
         if user is None:
             user = _create(account=account, device=device, name=name)
         if user.banned_at:
-            return _no("Your Pesu ID was suspended for breaking the rules.", 403, banned=True)
+            return _no("Your Talk ID was suspended for breaking the rules.", 403, banned=True)
         return JsonResponse({"me": me_dict(user), "key": None})
     if device is None:
         return _no("Please update SyncUp, then try again.", 400)
@@ -398,7 +401,7 @@ def _create(account, device, name, secret=None):
                 existing = PesuUser.objects.filter(account=account).first()
                 if existing:
                     return existing
-    raise RuntimeError("Couldn't make a Pesu ID")
+    raise RuntimeError("Couldn't make a Talk ID")
 
 
 def bring_into_account(anon, account):
@@ -544,7 +547,7 @@ def start_chat(request):
     code = clean_code(body.get("to"))
     peer = PesuUser.objects.filter(code=code, banned_at__isnull=True).first() if code else None
     if peer is None or PesuBlock.objects.filter(by=peer, who=me_).exists():
-        return _no("No one has that Pesu ID.", 404)
+        return _no("No one has that Talk ID.", 404)
     existed = _chat_between(me_, peer) is not None
     chat, refused = _new_chat(me_, peer, "id")
     if refused:
@@ -583,7 +586,7 @@ def find(request):
         account = AppAccount.objects.filter(phone=phone, is_active=True).first() if phone else None
     peer = PesuUser.objects.filter(account=account, findable=True, banned_at__isnull=True).first() if account else None
     if peer is None or PesuBlock.objects.filter(by=peer, who=me_).exists():
-        return _no("No one with that email or phone number can be found on Pesu.", 404)
+        return _no("No one with that email or phone number can be found on Talk.", 404)
     existed = _chat_between(me_, peer) is not None
     chat, refused = _new_chat(me_, peer, "find", force_request=True)
     if refused:
@@ -624,6 +627,11 @@ def chat_thread(request, chat_id):
         if top > getattr(chat, f"{side}_read"):
             PesuChat.objects.filter(pk=chat.pk).update(**{f"{side}_read": top})
             setattr(chat, f"{side}_read", top)
+            # Their ✓✓ turns at once (SyncUp Live; a request I haven't answered isn't reported — see above).
+            peer = chat.peer(me_)
+            if not peer.banned_at:
+                live.publish(f"pesu:{peer.code}", {"kind": "pesu", "chat": chat.id, "what": "seen", "upto": top},
+                             timeout=live.FAST)
     return JsonResponse({"chat": chat_dict(chat, me_), "messages": [message_dict(m, me_) for m in rows],
                          "has_more": more})
 
@@ -661,7 +669,15 @@ def _post(me_, chat, body):
     chat.a_hidden = chat.b_hidden = False
     chat.last_at = msg.created_at
     chat.save(update_fields=["state", f"{side}_read", "a_hidden", "b_hidden", "last_at"])
-    nudge(peer, chat, "request" if chat.state == "request" else "message")
+    what = "request" if chat.state == "request" else "message"
+    # SyncUp Live (user, 3 Dec 2026: chats quick and real): the message itself to their open phones — it shows at
+    # once, no fetch — and to my own other phones; then a silent push for phones that aren't open.
+    live.publish_many([
+        (None if peer.banned_at else f"pesu:{peer.code}", {"kind": "pesu", "chat": chat.id, "what": what,
+                                                          "msg": message_dict(msg, peer)}),
+        (f"pesu:{me_.code}", {"kind": "pesu", "chat": chat.id, "what": "sent", "msg": message_dict(msg, me_)}),
+    ])
+    nudge(peer, chat, what, live_too=False)
     return msg, None
 
 
@@ -758,7 +774,7 @@ def _code_user(body):
 def block(request):
     who = _code_user(json_body(request))
     if who is None or who.id == request.pesu.id:
-        return _no("No one has that Pesu ID.", 404)
+        return _no("No one has that Talk ID.", 404)
     PesuBlock.objects.get_or_create(by=request.pesu, who=who)
     return JsonResponse({"ok": True})
 

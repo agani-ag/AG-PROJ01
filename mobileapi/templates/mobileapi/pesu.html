@@ -1,10 +1,10 @@
 {% extends "base.html" %}
-{% block title %}Pesu{% endblock %}
+{% block title %}Talk{% endblock %}
 
 {% block content %}
 <div class="page-head">
     <div class="titles">
-        <h1>Pesu</h1>
+        <h1>Talk</h1>
         <p class="page-sub">
             Anonymous chat in the app's Nearby section. Chats are private: you only see chats someone
             reported, as they were when reported.
@@ -22,15 +22,15 @@
 <div class="card">
     <div class="card-head" style="flex-wrap:wrap">
         {% icon "settings" %}<h2 style="flex:1 1 auto">Settings</h2>
-        {% if cfg.pesu_enabled %}<span class="badge badge-success"><span class="dot"></span>Pesu on</span>{% else %}<span class="badge">Pesu off</span>{% endif %}
+        {% if cfg.pesu_enabled %}<span class="badge badge-success"><span class="dot"></span>Talk on</span>{% else %}<span class="badge">Talk off</span>{% endif %}
     </div>
     <form method="POST" action="{% url 'mobile_pesu_save' %}" class="card-body stack">
         {% csrf_token %}
         <div class="switch-row">
-            <div class="text"><b>Master switch</b><span class="help">Off hides Pesu in the app for everyone and stops its messages. Chats are kept.</span></div>
-            <label class="switch"><input type="checkbox" name="pesu_enabled" {% if cfg.pesu_enabled %}checked{% endif %}><span class="track"></span><span class="sr-only">Pesu enabled</span></label>
+            <div class="text"><b>Master switch</b><span class="help">Off hides Talk in the app for everyone and stops its messages. Chats are kept.</span></div>
+            <label class="switch"><input type="checkbox" name="pesu_enabled" {% if cfg.pesu_enabled %}checked{% endif %}><span class="track"></span><span class="sr-only">Talk enabled</span></label>
         </div>
-        <div class="help">Public pages the app links to: <a href="{% url 'pesu_terms' %}" target="_blank" rel="noopener">Pesu rules</a> · <a href="{% url 'child_safety' %}" target="_blank" rel="noopener">Child safety standards</a> (use this one in Play Console).</div>
+        <div class="help">Public pages the app links to: <a href="{% url 'pesu_terms' %}" target="_blank" rel="noopener">Talk rules</a> · <a href="{% url 'child_safety' %}" target="_blank" rel="noopener">Child safety standards</a> (use this one in Play Console).</div>
         <div><button class="btn btn-primary" type="submit">{% icon "save" %}Save</button></div>
     </form>
 </div>

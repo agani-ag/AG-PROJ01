@@ -25,7 +25,7 @@ from django.views.decorators.http import require_http_methods
 
 from . import cloud_api
 from .auth import app_token_required, json_body
-from .chat_views import (_mark_admin_read, _notify_admin_reply, _notify_agents_new_message, _touch_presence,
+from .chat_views import (mark_user_read, _mark_admin_read, _notify_admin_reply, _notify_agents_new_message, _touch_presence,
                          chat_people, chat_people_payload, clear_chat)
 from .models import AppAccount, AppChatMessage, AppConfig, AppDevice
 from .serializers import chat_message_dict
@@ -266,7 +266,7 @@ def inbox_thread(request, account_id):
         return _no("That's your own chat.", 403)
     rows, more = page(target.chat_messages.all(), request)
     if request.GET.get("before") is None:
-        AppChatMessage.objects.filter(account=target, sender="user", read_by_admin=False).update(read_by_admin=True)
+        mark_user_read(target)
         AppAccount.objects.filter(pk=target.pk).update(admin_last_seen_at=timezone.now())
         AppAccount.objects.filter(pk=request.account.pk).update(chat_last_seen_at=timezone.now())
     read_upto = (AppChatMessage.objects.filter(account=target, sender="admin", read_by_user=True)
