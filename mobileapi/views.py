@@ -827,7 +827,8 @@ def go_page(request, kind, code):
     clean = "".join(c for c in code.upper() if c.isalnum())
     if len(clean) != length:
         raise Http404
-    shown = f"{clean[:length // 2]}-{clean[length // 2:]}"
+    # Shown as SyncUp shows every code (user, 3 Dec 2026): "SYNC-…" — typed in SyncUp's search, it goes there.
+    shown = f"SYNC-{clean[:length // 2]}-{clean[length // 2:]}"
     return render(request, "mobileapi/go.html", {"title": title, "line": line, "shown": shown,
                                                  "open_url": f"syncup://{kind}/{clean}",
                                                  "play_url": "https://play.google.com/store/apps/details?id=com.agani.syncup"})
