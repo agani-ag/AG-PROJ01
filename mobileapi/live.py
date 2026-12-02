@@ -176,7 +176,9 @@ def ticket(request):
         pub.append(f"acct:{account.id}")  # its own devices: remote, send to my device, instant sync
     if device is not None:
         mine.append(f"dev:{device.id}")
-    if user is not None and not user.banned_at and cfg.pesu_enabled:
+    # Talk's room once its ID is taken up (rules agreed) and switched on (18+ by date of birth; 3 Dec 2026) — an ID
+    # made with the account but not used yet still gets requests as pushes.
+    if user is not None and user.adult_at is not None and pesu.reachable(user) and cfg.pesu_enabled:
         mine.append(f"pesu:{user.code}")
         pub.append("pesu:*")
     if not mine:

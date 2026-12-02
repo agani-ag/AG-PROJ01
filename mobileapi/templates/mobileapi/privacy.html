@@ -194,12 +194,15 @@
                 <p class="block"><strong>Chat with support.</strong> Messages you send to the SyncUp team, and any
                    picture you attach, are stored on our servers (pictures with <strong>Cloudinary</strong>) so
                    support can answer you. Only SyncUp's support staff can read them.</p>
-                <p class="block"><strong>Talk (chat with other people, 18+).</strong> If you use Talk you get an
-                   anonymous Talk ID; you can add a name to show. Signed in, your ID is tied to your account, and
-                   people who know your email or phone number can send you a request (you can turn that off).
+                <p class="block"><strong>Talk (chat with other people, 18+).</strong> Every SyncUp account has a
+                   Talk ID, made with the account; signed out, using Talk gives you an anonymous one. You can add a
+                   name to show. <strong>Your Talk ID stays switched off until your date of birth shows you're 18 or
+                   over</strong>, and you agree to the Talk rules the first time you open Talk. Once it's on, people who
+                   know your email or phone number can send you a request (you can turn that off in Talk's settings).
                    Your messages, photos, videos and voice notes are stored on our servers (media with
-                   <strong>Cloudinary</strong>) so they reach the people you chat with, and are deleted after 180
-                   days. <strong>SyncUp staff can read a chat only when someone reports it</strong> — the report
+                   <strong>Cloudinary</strong>) so they reach the people you chat with; you can edit or delete any
+                   message you sent{% if message_days %}, and read messages are deleted {{ message_days }}
+                   day{{ message_days|pluralize }} after they're sent{% endif %}. <strong>SyncUp staff can read a chat only when someone reports it</strong> — the report
                    keeps a copy of its latest messages to review. We also keep who you blocked and reports you
                    made. Pushes about new messages carry no message text. See the
                    <a href="{% url 'pesu_terms' %}">Talk rules</a>.</p>

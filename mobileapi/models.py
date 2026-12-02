@@ -1549,7 +1549,9 @@ class PesuUser(models.Model):
     name = models.CharField(max_length=40, blank=True, default="")
     requests_first = models.BooleanField(default=False, help_text="New people must send a request first.")
     findable = models.BooleanField(default=True, help_text="Signed-in people can find them by email or phone.")
-    adult_at = models.DateTimeField(help_text="Said they are 18 or over and agreed to the terms.")
+    adult_at = models.DateTimeField(null=True, blank=True,
+                                    help_text="Said they are 18 or over and agreed to the terms. Empty: an ID made with "
+                                              "the account (3 Dec 2026), not taken up yet.")
     created_at = models.DateTimeField(default=timezone.now)
     last_seen = models.DateTimeField(default=timezone.now, db_index=True)
     banned_at = models.DateTimeField(null=True, blank=True)

@@ -104,6 +104,37 @@ def _user_from_key(request):
     return None
 
 
+def adult(account):
+    """The account's date of birth says 18 or over (none yet = no): its Talk ID is disabled until then — not found,
+    not reachable, not usable (user, 3 Dec 2026)."""
+    return bool(account and account.date_of_birth and age_on(account.date_of_birth, timezone.localdate()) >= ADULT)
+
+
+def reachable(user):
+    """Others may find, message or start a chat with [user]: not suspended, and an account's ID only while 18+."""
+    return user is not None and not user.banned_at and (user.account_id is None or adult(user.account))
+
+
+def ensure_for_account(account):
+    """Every account has its Talk ID (user, 3 Dec 2026): made with the account — or now, for one from before — so
+    people can find it by email or phone. It's disabled until the date of birth says 18+, and its owner agrees to the
+    rules the first time they open Talk (adult_at stays empty until then)."""
+    if account is None:
+        return None
+    user = PesuUser.objects.filter(account=account).first()
+    if user is not None:
+        return user
+    for _ in range(5):
+        try:
+            with transaction.atomic():
+                return PesuUser.objects.create(account=account, adult_at=None)
+        except Exception:  # noqa: BLE001 — a clash of codes, or another request made it a moment ago
+            user = PesuUser.objects.filter(account=account).first()
+            if user is not None:
+                return user
+    return None
+
+
 def _resolve(request):
     """(user or None, account or None, refusal). Signed in with an anonymous key too → that ID joins the account."""
     account, refused = _account_from_bearer(request)
@@ -114,11 +145,13 @@ def _resolve(request):
         return anon, None, None
     if anon is not None:
         bring_into_account(anon, account)
-    return PesuUser.objects.filter(account=account).first(), account, None
+    return ensure_for_account(account), account, None
 
 
-def pesu_api(need_user=True, allow_banned=False):
-    """Pesu's gate: the switch, who's asking (request.pesu, request.pesu_account), bans, last seen."""
+def pesu_api(need_user=True, allow_banned=False, need_agreed=True):
+    """Pesu's gate: the switch, who's asking (request.pesu, request.pesu_account), bans, last seen. Signed in, the
+    account's date of birth must say 18+ (else its ID is disabled), and the rules agreed — except [need_agreed] False
+    (the list: a request reaches them before they've opened Talk)."""
 
     def deco(view):
         @wraps(view)
@@ -132,6 +165,12 @@ def pesu_api(need_user=True, allow_banned=False):
                 return _no("Set up Talk first.", 404, setup=True)
             if user is not None and user.banned_at and not allow_banned:
                 return _no("Your Talk ID was suspended for breaking the rules.", 403, banned=True)
+            if need_user and account is not None and not adult(account):
+                if account.date_of_birth is None:
+                    return _no("Add your date of birth to use Talk.", 403, dob=True)
+                return _no("Talk is only for people aged 18 or over.", 403, under_age=True)
+            if need_user and need_agreed and user is not None and user.adult_at is None:
+                return _no("Agree to the Talk rules first.", 404, setup=True)
             if user is not None and timezone.now() - user.last_seen > timedelta(minutes=1):
                 PesuUser.objects.filter(pk=user.pk).update(last_seen=timezone.now())
             request.pesu, request.pesu_account = user, account
@@ -147,6 +186,8 @@ def me_dict(user, account=None):
     return {
         "code": user.code, "shown": user.shown_code, "name": user.name, "requests_first": user.requests_first,
         "findable": user.findable, "account": user.account_id is not None, "banned": user.banned_at is not None,
+        # Made with the account but the rules not agreed yet; and whether it's switched on (18+ by date of birth).
+        "agreed": user.adult_at is not None, "active": reachable(user),
     }
 
 
@@ -375,6 +416,13 @@ def start(request):
         user = request.pesu
         if user is None:
             user = _create(account=account, device=device, name=name)
+        elif user.adult_at is None:  # the ID made with the account: taken up now (18+, rules agreed)
+            user.adult_at = timezone.now()
+            fields = ["adult_at"]
+            if name and not user.name:
+                user.name = name
+                fields.append("name")
+            user.save(update_fields=fields)
         if user.banned_at:
             return _no("Your Talk ID was suspended for breaking the rules.", 403, banned=True)
         return JsonResponse({"me": me_dict(user), "key": None})
@@ -414,6 +462,9 @@ def bring_into_account(anon, account):
         if anon is None:
             return
         target = PesuUser.objects.filter(account=account).first()
+        if target is not None and target.adult_at is None and not PesuChat.objects.filter(Q(a=target) | Q(b=target)).exists():
+            target.delete()  # made with the account but never used: the phone's ID (with its chats) is kept instead
+            target = None
         if target is None:
             anon.account, anon.key_hash = account, ""
             anon.save(update_fields=["account", "key_hash"])
@@ -492,7 +543,7 @@ def _my_chat(request, chat_id):
 
 
 @require_http_methods(["GET"])
-@pesu_api()
+@pesu_api(need_agreed=False)
 def chats(request):
     """{chats: my chats (with my requests still waiting), requests: requests waiting for me, me}."""
     me_ = request.pesu
@@ -547,8 +598,8 @@ def start_chat(request):
     me_ = request.pesu
     body = json_body(request) or {}
     code = clean_code(body.get("to"))
-    peer = PesuUser.objects.filter(code=code, banned_at__isnull=True).first() if code else None
-    if peer is None or PesuBlock.objects.filter(by=peer, who=me_).exists():
+    peer = PesuUser.objects.filter(code=code, banned_at__isnull=True).select_related("account").first() if code else None
+    if not reachable(peer) or PesuBlock.objects.filter(by=peer, who=me_).exists():
         return _no("No one has that Talk ID.", 404)
     existed = _chat_between(me_, peer) is not None
     chat, refused = _new_chat(me_, peer, "id")
@@ -586,8 +637,8 @@ def find(request):
     else:
         phone, _ = normalize_phone(q)
         account = AppAccount.objects.filter(phone=phone, is_active=True).first() if phone else None
-    peer = PesuUser.objects.filter(account=account, findable=True, banned_at__isnull=True).first() if account else None
-    if peer is None or PesuBlock.objects.filter(by=peer, who=me_).exists():
+    peer = ensure_for_account(account) if account is not None and adult(account) else None
+    if peer is None or not peer.findable or not reachable(peer) or PesuBlock.objects.filter(by=peer, who=me_).exists():
         return _no("No one with that email or phone number can be found on Talk.", 404)
     existed = _chat_between(me_, peer) is not None
     chat, refused = _new_chat(me_, peer, "find", force_request=True)
@@ -659,6 +710,8 @@ def _post(me_, chat, body):
             return None, _no("You can send more once they accept your request.", 403)
     if peer.banned_at:
         return None, _no("This person can't get messages any more.", 403)
+    if not reachable(peer):
+        return None, _no("This person can't get messages right now.", 403)
     if PesuBlock.objects.filter(by=me_, who=peer).exists():
         return None, _no("Unblock them to send a message.", 400)
     if PesuBlock.objects.filter(by=peer, who=me_).exists():

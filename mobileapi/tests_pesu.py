@@ -497,3 +497,58 @@ class PublicPageTests(TestCase):
         self.assertTrue(d["pesu_enabled"])
         self.assertTrue(d["pesu_terms_url"].endswith("/pesu/terms/"))
         self.assertTrue(d["child_safety_url"].endswith("/child-safety/"))
+
+
+class TalkIdForEveryAccountTests(PesuCase):
+    """Every account has a Talk ID (3 Dec 2026), disabled until its date of birth says 18+."""
+
+    def test_made_with_the_account_and_taken_up_on_first_start(self):
+        with self.captureOnCommitCallbacks(execute=True):
+            a, h = self.account("Nila")
+        user = PesuUser.objects.get(account=a)
+        self.assertIsNone(user.adult_at)  # made, not taken up yet
+        me = self.call("get", "pesu/me", headers=h).json()["me"]
+        self.assertEqual((me["code"], me["agreed"], me["active"]), (user.code, False, True))
+        self.assertEqual(self.call("get", "pesu/chats", headers=h).status_code, 200)  # requests reach them already
+        r = self.call("post", "pesu/start", {"terms": True}, h)
+        self.assertEqual(r.json()["me"]["code"], user.code)  # the same ID, now in use
+        user.refresh_from_db()
+        self.assertIsNotNone(user.adult_at)
+
+    def test_found_by_email_only_when_18_plus(self):
+        hs, me_, _ = self.signed_in("Seeker")
+        kid, _ = self.account("Kid", born=years_ago(15))
+        nodob, _ = self.account("Nodob", born=None)
+        grown, gh = self.account("Grown")
+        for who in (kid, nodob):
+            r = self.call("post", "pesu/find", {"q": who.email}, hs)
+            self.assertEqual(r.status_code, 404, who.name)
+            self.assertFalse(PesuUser.objects.filter(account=who, adult_at__isnull=False).exists())
+        r = self.call("post", "pesu/find", {"q": grown.email, "text": "hello"}, hs)
+        self.assertEqual(r.status_code, 200, r.content)
+        # They haven't opened Talk yet: the request is in their list all the same.
+        self.assertEqual(len(self.call("get", "pesu/chats", headers=gh).json()["requests"]), 1)
+
+    def test_disabled_until_18_plus(self):
+        a, h = self.account("Later", born=None)
+        r = self.call("get", "pesu/chats", headers=h)
+        self.assertEqual((r.status_code, r.json().get("dob")), (403, True))
+        hs, _, _ = self.signed_in("Other")
+        code = PesuUser.objects.get(account=a).code
+        self.assertEqual(self.call("post", "pesu/chats/start", {"to": code, "text": "hi"}, hs).status_code, 404)
+        a.date_of_birth = years_ago(16)
+        a.save()
+        self.assertTrue(self.call("get", "pesu/chats", headers=h).json().get("under_age"))
+        a.date_of_birth = years_ago(30)
+        a.save()
+        self.assertEqual(self.call("post", "pesu/chats/start", {"to": code, "text": "hi"}, hs).status_code, 200)
+
+    def test_phone_id_wins_over_an_unused_account_id(self):
+        h_anon, anon, dev = self.anon("Phone")
+        with self.captureOnCommitCallbacks(execute=True):
+            a, h = self.account("Joins")
+        unused = PesuUser.objects.get(account=a)
+        both = {**h, **h_anon}
+        me = self.call("get", "pesu/me", headers=both).json()["me"]
+        self.assertEqual(me["code"], anon.code)  # the phone's ID (with its chats) is the account's now
+        self.assertFalse(PesuUser.objects.filter(pk=unused.pk).exists())
