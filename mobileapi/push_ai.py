@@ -1,4 +1,4 @@
-"""Push page → "Write with AI" (user, 2 Dec 2026): the admin says what the notification is about; OpenAI suggests three
+"""Push and Reminders pages → "Write with AI" (user, 2 Dec 2026): the admin says what the notification is about; OpenAI suggests three
 titles + messages; one click fills the form. Admins only.
 
 Kept small and cheap (user: "use a small model, fewer tokens"): OPENAI_MODEL (default gpt-6-luna), a short prompt,
@@ -37,10 +37,11 @@ def limits(with_image):
     return (40, 60) if with_image else (50, 140)
 
 
-def prompt(about, tone, language, emojis, with_image, draft_title="", draft_body=""):
+def prompt(about, tone, language, emojis, with_image, draft_title="", draft_body="", kind="push"):
     t, m = limits(with_image)
+    what = "reminder notifications (sent at a set time)" if kind == "reminder" else "push notifications"
     rules = (
-        f"Write 3 different push notifications for SyncUp, an Android app. Tone: {TONES.get(tone, TONES['friendly'])}. "
+        f"Write 3 different {what} for SyncUp, an Android app. Tone: {TONES.get(tone, TONES['friendly'])}. "
         f"Language: {LANGUAGES.get(language, 'English')}. Title at most {t} characters, message at most {m} characters"
         + (" (the notification shows a big picture, so keep the message to one short line)" if with_image else "")
         + ". " + ("One fitting emoji at most per title or message. " if emojis else "No emojis. ")
@@ -90,7 +91,7 @@ def _no(message, status):
 @superuser_required
 @require_POST
 def suggest(request):
-    """POST {"about", "tone", "language", "emojis", "image", "draft_title", "draft_body"} →
+    """POST {"kind": "push" | "reminder", "about", "tone", "language", "emojis", "image", "draft_title", "draft_body"} →
     {"options": [{"title", "message"}, …], "limits": {"title": n, "message": n}}."""
     if not configured():
         return _no("AI isn't set up: add OPENAI_API_KEY to the server's .env.", 503)
@@ -115,7 +116,8 @@ def suggest(request):
     with_image = bool(body.get("image"))
     try:
         text = ask_openai(prompt(about or draft_title, str(body.get("tone") or ""), str(body.get("language") or ""),
-                                 bool(body.get("emojis", True)), with_image, draft_title, draft_body))
+                                 bool(body.get("emojis", True)), with_image, draft_title, draft_body,
+                                 "reminder" if body.get("kind") == "reminder" else "push"))
         options = parse_options(text)
     except requests.RequestException as e:
         logger.warning("OpenAI request failed: %s", e)

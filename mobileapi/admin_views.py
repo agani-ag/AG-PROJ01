@@ -1162,6 +1162,7 @@ def _reminders_ctx(form, editing=None):
     return {
         "form": form, "editing": editing, "reminders": reminders,
         "all_urls": _distinct_link_urls(), "cloud_cfg": _cloudinary_widget_cfg(),
+        "ai_ready": push_ai.configured(),  # "Write with AI" shows only with an OpenAI key
         "cron_last_run": lock.updated_at if lock else None,
         "cron_interval_minutes": AppConfig.load().cron_dispatch_interval_minutes,
         "cron_configured": bool(getattr(settings, "CRON_KEY", None)),

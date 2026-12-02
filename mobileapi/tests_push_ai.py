@@ -128,11 +128,24 @@ class WriteWithAITests(TestCase):
         self.assertContains(page, 'id="ai-open"')
         self.assertContains(page, 'id="ai-image"')
 
+    def test_reminders_page_has_it_too(self):
+        page = self.client.get("/mobile/reminders")
+        self.assertContains(page, 'id="ai-open"')
+        self.assertContains(page, 'var KIND = "reminder"')
+        self.assertContains(self.client.get("/mobile/push"), 'var KIND = "push"')
+
+    def test_a_reminder_is_written_as_a_reminder(self):
+        self.ask(kind="reminder")
+        self.assertIn("reminder notifications", self.sent()["messages"][0]["content"])
+        self.ask(kind="anything else")
+        self.assertIn("3 different push notifications", self.sent(1)["messages"][0]["content"])
+
 
 @override_settings(OPENAI_API_KEY="")
 class NoKeyTests(TestCase):
     def test_no_key_no_button(self):
         self.client.force_login(get_user_model().objects.create_superuser("root", password="x"))
         self.assertNotContains(self.client.get("/mobile/push"), 'id="ai-open"')
+        self.assertNotContains(self.client.get("/mobile/reminders"), 'id="ai-open"')
         r = self.client.post("/mobile/push/ai", json.dumps({"about": "x"}), content_type="application/json")
         self.assertEqual(r.status_code, 503)
