@@ -8,6 +8,7 @@ from . import admin_views as v
 from . import cloud_api
 from . import push_ai
 from . import pesu_admin
+from . import live
 from . import channels_admin as channels
 
 urlpatterns = [
@@ -132,6 +133,7 @@ urlpatterns = [
     path("chats/<int:account_id>", v.chat_detail, name="mobile_chat_detail"),
 
     # Pesu (anonymous chat): the switch, counts and reports — only reported chats can be read
+    path("live/ticket", live.console_ticket, name="mobile_live_ticket"),  # the portal joins the live relay
     path("pesu", pesu_admin.home, name="mobile_pesu"),
     path("pesu/save", pesu_admin.save, name="mobile_pesu_save"),
     path("pesu/reports/<int:report_id>", pesu_admin.report_detail, name="mobile_pesu_report"),

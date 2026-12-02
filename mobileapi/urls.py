@@ -4,6 +4,7 @@ from django.urls import path
 from . import views
 from . import chat_api
 from . import pesu
+from . import live
 from . import radio
 from . import account_views
 from . import browser_sync
@@ -75,6 +76,7 @@ urlpatterns = [
     path("pesu/block", pesu.block, name="app_pesu_block"),
     path("pesu/unblock", pesu.unblock, name="app_pesu_unblock"),
     path("pesu/blocked", pesu.blocked, name="app_pesu_blocked"),
+    path("live/ticket", live.ticket, name="app_live_ticket"),  # SyncUp Live relay (live.py)
     path("config", views.config, name="app_config"),
     path("shortcuts", home_shortcuts.catalog, name="app_shortcuts"),  # home page catalogue, no sign-in
     path("dns", dns_services.catalog, name="app_dns"),  # DNS services for browsing, no sign-in

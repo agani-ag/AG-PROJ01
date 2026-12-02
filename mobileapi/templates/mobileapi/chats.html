@@ -467,6 +467,7 @@ document.addEventListener("DOMContentLoaded", function () {
         App.fetchJSON(replyUrl(id), { method: "POST", headers: { "X-CSRFToken": CSRF }, body: { body: body } })
             .then(function (d) {
                 if (d && d.message && id === current) { renderMessage(d.message); updateReadReceipts(); scrollBottom(); }
+                liveNudge(id);
                 loadList();
             })
             .catch(function (err) {
@@ -503,6 +504,7 @@ document.addEventListener("DOMContentLoaded", function () {
             })
             .then(function (d) {
                 if (d && d.message && id === current) { renderMessage(d.message); updateReadReceipts(); scrollBottom(); }
+                liveNudge(id);
                 loadList();
             })
             .catch(function (err) { App.toast("Couldn't send the picture: " + err.message, "error"); })
@@ -616,9 +618,34 @@ document.addEventListener("DOMContentLoaded", function () {
         openConversation(start.id, start.name, start.email, start.online, start.last_seen_ms);
         replyInput.focus();
     }
+    // SyncUp Live (mobileapi/live.py): new messages arrive at once through the relay when it's set up; the timers
+    // below keep working without it, and look much less often while it's connected.
+    var live = null, liveWait = 2000, tick = 0;
+    function liveUp() { return !!(live && live.readyState === 1); }
+    function liveNudge(accountId) {
+        if (liveUp()) live.send(JSON.stringify({ t: "pub", room: "acct:" + accountId, data: { kind: "chat" } }));
+    }
+    function liveConnect() {
+        fetch("{% url 'mobile_live_ticket' %}", { credentials: "same-origin" })
+            .then(function (r) { if (r.status === 503) throw new Error("off"); if (!r.ok) throw new Error("later"); return r.json(); })
+            .then(function (t) {
+                live = new WebSocket(t.url + "?ticket=" + encodeURIComponent(t.ticket));
+                live.onopen = function () { liveWait = 2000; };
+                live.onmessage = function (e) {
+                    var m; try { m = JSON.parse(e.data); } catch (x) { return; }
+                    if (m.t === "msg" && m.data && m.data.kind === "chat") { loadList(); loadThread(); }
+                };
+                live.onclose = function () { live = null; setTimeout(liveConnect, liveWait); liveWait = Math.min(liveWait * 2, 60000); };
+            })
+            .catch(function (err) {
+                if (err.message !== "off") { setTimeout(liveConnect, liveWait); liveWait = Math.min(liveWait * 2, 60000); }
+            });
+    }
+    liveConnect();
+
     loadList();
-    setInterval(loadList, 10000);
-    setInterval(function () { loadThread(); }, 4000);
+    setInterval(function () { if (!liveUp() || tick % 3 === 0) loadList(); }, 10000);
+    setInterval(function () { tick++; if (!liveUp() || tick % 8 === 0) loadThread(); }, 4000);
 });
 </script>
 {% endblock %}

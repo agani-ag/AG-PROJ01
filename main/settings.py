@@ -190,6 +190,11 @@ CLOUDINARY_FOLDER_PREFIX = os.getenv("CLOUDINARY_FOLDER_PREFIX", "devices")
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
 OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-6-luna")
 
+# SyncUp Live (mobileapi/live.py): the Cloudflare relay's WebSocket address (wss://…/live) and the secret it shares
+# with this server to check tickets. Both blank = no relay; the app keeps polling + pushes.
+LIVE_URL = os.getenv("LIVE_URL", "")
+LIVE_SECRET = os.getenv("LIVE_SECRET", "")
+
 # ClickSend SMS API credentials
 CLICKSEND_USERNAME = os.getenv("CLICKSEND_USERNAME")
 CLICKSEND_API_KEY = os.getenv("CLICKSEND_API_KEY")

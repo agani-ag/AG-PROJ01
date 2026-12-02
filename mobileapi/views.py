@@ -638,6 +638,8 @@ def _config_dict(request):
         "pesu_enabled": bool(cfg.pesu_enabled),
         "pesu_terms_url": _public_url(request, "pesu_terms"),
         "child_safety_url": _public_url(request, "child_safety"),
+        # SyncUp Live: the relay's WebSocket address ("" = none — the app polls as before).
+        "live_url": settings.LIVE_URL if (settings.LIVE_URL and settings.LIVE_SECRET) else "",
         "announcement": {
             "active": cfg.announcement_active,
             "title": cfg.announcement_title or "",

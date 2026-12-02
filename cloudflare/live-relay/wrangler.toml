@@ -1,0 +1,13 @@
+# SyncUp Live relay — see README.md. Deploy: npx wrangler deploy   ·   secret: npx wrangler secret put LIVE_SECRET
+name = "syncup-live"
+main = "worker.js"
+compatibility_date = "2025-09-01"
+
+[[durable_objects.bindings]]
+name = "HUB"
+class_name = "Hub"
+
+# Free plan: Durable Objects must use SQLite storage (the hub stores nothing; sockets live in memory).
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Hub"]
