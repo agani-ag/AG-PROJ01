@@ -104,6 +104,10 @@ def run_cleanup(vacuum=False):
     from . import pesu
     stats.update(pesu.cleanup(now))
 
+    # Share across the internet: drops older than a day, and their uploads.
+    from . import drops
+    stats.update(drops.cleanup(now))
+
     if vacuum:
         # Reclaims file space freed by the deletes. Locks the DB briefly, so it's opt-in and best
         # run off-peak. Must run outside a transaction (autocommit) — fine from the command and

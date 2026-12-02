@@ -425,6 +425,57 @@
    * The url answers {key: number}; asked again every 15 s while the tab is showing, and at once
    * when it comes back. A badge hides at 0. App.refreshCounts() asks now (after reading a chat).
    */
+  /* ---- SyncUp Live relay (mobileapi/live.py): one WebSocket per open admin page, for instant signals. Pages
+     use App.relay.on(fn) / send(room, data) / who(room) / up(). Without the relay set up, nothing happens. ---- */
+  var relay = (function () {
+    var ws = null, wait = 2000, listeners = [], asking = {}, url = document.documentElement.getAttribute("data-relay");
+    function up() { return !!(ws && ws.readyState === 1); }
+    function connect() {
+      if (!url) return;
+      fetch(url, { credentials: "same-origin" })
+        .then(function (r) { if (r.status === 503) throw new Error("off"); if (!r.ok) throw new Error("later"); return r.json(); })
+        .then(function (t) {
+          ws = new WebSocket(t.url + "?ticket=" + encodeURIComponent(t.ticket));
+          ws.onopen = function () { wait = 2000; };
+          ws.onmessage = function (e) {
+            var m; try { m = JSON.parse(e.data); } catch (x) { return; }
+            if (m.t === "who" && asking[m.room]) { asking[m.room](m); delete asking[m.room]; return; }
+            listeners.forEach(function (fn) { try { fn(m); } catch (x) { /* one page's bug can't stop the rest */ } });
+          };
+          ws.onclose = function () { ws = null; setTimeout(connect, wait); wait = Math.min(wait * 2, 60000); };
+        })
+        .catch(function (err) { if (err.message !== "off") { setTimeout(connect, wait); wait = Math.min(wait * 2, 60000); } });
+    }
+    return {
+      start: connect, up: up,
+      on: function (fn) { listeners.push(fn); },
+      send: function (room, data) { if (!up()) return false; ws.send(JSON.stringify({ t: "pub", room: room, data: data })); return true; },
+      who: function (room) {
+        return new Promise(function (resolve, reject) {
+          if (!up()) return reject(new Error("Live isn't connected."));
+          asking[room] = resolve;
+          ws.send(JSON.stringify({ t: "who", room: room }));
+          setTimeout(function () { if (asking[room]) { delete asking[room]; reject(new Error("No answer from Live.")); } }, 5000);
+        });
+      },
+    };
+  })();
+
+  function startRelay() {
+    relay.start();
+    // A Pesu chat was reported: say so on whatever page is open, and bump the menu's count.
+    relay.on(function (m) {
+      if (m.t !== "msg" || m.room !== "admin" || !m.data || m.data.kind !== "report") return;
+      toast("New Pesu report: " + (m.data.reason || "a chat") + ". Open Pesu to look at it.", "warning");
+      var link = document.querySelector('.nav-link[href$="/mobile/pesu"]');
+      if (link) {
+        var c = link.querySelector(".count");
+        if (c) c.textContent = String((parseInt(c.textContent, 10) || 0) + 1);
+        else link.insertAdjacentHTML("beforeend", '<span class="counts"><span class="count" title="Open reports">1</span></span>');
+      }
+    });
+  }
+
   function startCounts() {
     var box = $("[data-counts]"); if (!box) return;
     var busy = false;
@@ -474,9 +525,10 @@
     paintThemeButton();
     syncThemeColor();
     startLive();
+    startRelay();
     startCounts();
   }
-  window.App = { toast: toast, confirm: confirmDialog, fetchJSON: fetchJSON, csrf: csrf, icon: icon, openPalette: openPalette, enhanceTable: enhanceTable, copy: copyText };
+  window.App = { toast: toast, confirm: confirmDialog, fetchJSON: fetchJSON, csrf: csrf, icon: icon, openPalette: openPalette, enhanceTable: enhanceTable, copy: copyText, relay: relay };
 
   document.readyState === "loading" ? document.addEventListener("DOMContentLoaded", init) : init();
 

@@ -42,7 +42,7 @@ class TicketTests(TestCase):
         self.assertEqual(d["url"], LIVE["LIVE_URL"])
         c = decode(d["ticket"])
         self.assertEqual(c["sub"], f"acct:{a.id}")
-        self.assertEqual(c["listen"], [f"acct:{a.id}"])
+        self.assertEqual(c["listen"], [f"acct:{a.id}", "all"])
         self.assertEqual(sorted(c["pub"]), sorted(["room:*", f"acct:{a.id}", "agents"]))
         self.assertEqual(c["join"], ["room:*"])
         self.assertAlmostEqual(c["exp"], time.time() + live.TTL, delta=5)
@@ -57,13 +57,14 @@ class TicketTests(TestCase):
         dev = AppDevice.objects.create(device_id="d1", fcm_token="t", device_secret="s1")
         user = PesuUser.objects.create(code="ABCD2345", key_hash=PesuUser.hash_key("k"), adult_at=timezone.now())
         c = decode(self.get({"HTTP_X_PESU_KEY": "ABCD2345.k", "HTTP_X_DEVICE_ID": "d1", "HTTP_X_DEVICE_SECRET": "s1"}).json()["ticket"])
-        self.assertEqual(c["listen"], ["pesu:ABCD2345", f"dev:{dev.id}"])
+        self.assertEqual(c["listen"], [f"dev:{dev.id}", "pesu:ABCD2345", "all"])
+        self.assertEqual((c["sub"], c["dev"]), (f"dev:{dev.id}", dev.id))
         self.assertIn("pesu:*", c["pub"])
         self.assertNotIn("agents", c["pub"])
         # Banned, or Pesu switched off: no Pesu rooms.
         PesuUser.objects.filter(pk=user.pk).update(banned_at=timezone.now())
         c = decode(self.get({"HTTP_X_PESU_KEY": "ABCD2345.k", "HTTP_X_DEVICE_ID": "d1", "HTTP_X_DEVICE_SECRET": "s1"}).json()["ticket"])
-        self.assertEqual(c["listen"], [f"dev:{dev.id}"])
+        self.assertEqual(c["listen"], [f"dev:{dev.id}", "all"])
 
     def test_nobody_or_a_wrong_device_secret(self):
         AppDevice.objects.create(device_id="d1", fcm_token="t", device_secret="s1")
@@ -85,8 +86,9 @@ class TicketTests(TestCase):
         self.assertNotEqual(self.client.get("/mobile/live/ticket").status_code, 200)
         self.client.force_login(get_user_model().objects.create_superuser("boss", "boss@example.org", "pw-123456"))
         c = decode(self.client.get("/mobile/live/ticket").json()["ticket"])
-        self.assertEqual((c["sub"], c["listen"]), ("admin:boss", ["agents"]))
+        self.assertEqual((c["sub"], c["listen"]), ("admin:boss", ["agents", "admin"]))
         self.assertIn("acct:*", c["pub"])
+        self.assertIn("all", c["pub"])  # "who" on all: who's online
 
     def test_a_forged_ticket_fails_the_check(self):
         t, _ = live.make_ticket("acct:1", ["acct:1"], secret="someone-else")
@@ -99,3 +101,66 @@ class NotSetUpTests(TestCase):
     def test_no_relay(self):
         self.assertEqual(self.client.get("/app/v1/live/ticket").status_code, 503)
         self.assertEqual(self.client.get("/app/v1/config").json()["live_url"], "")
+
+
+@override_settings(**LIVE)
+class PublishTests(TestCase):
+    """The server sends signals itself (settings changed, banners, report alerts) — signed like the Worker checks."""
+
+    def setUp(self):
+        from unittest import mock
+        p = mock.patch("mobileapi.live.requests.post")
+        self.post = p.start()
+        self.addCleanup(p.stop)
+
+    def sent(self):
+        args, kwargs = self.post.call_args
+        body = kwargs["data"].decode()
+        expected = hmac.new(b"test-live-secret", body.encode(), hashlib.sha256).hexdigest()
+        self.assertEqual(kwargs["headers"]["X-Live-Signature"], expected)
+        self.assertEqual(args[0], "https://live.example.workers.dev/publish")
+        return json.loads(body)
+
+    def test_publish_is_signed_and_best_effort(self):
+        self.assertTrue(live.publish("all", {"kind": "config"}))
+        m = self.sent()
+        self.assertEqual((m["room"], m["data"]), ("all", {"kind": "config"}))
+        self.assertAlmostEqual(m["ts"], time.time(), delta=5)
+        self.post.side_effect = OSError("down")
+        self.assertFalse(live.publish("all", {}))
+
+    def admin(self):
+        self.client.force_login(get_user_model().objects.create_superuser("boss", "boss@example.org", "pw-123456"))
+
+    def test_admin_switches_tell_open_apps(self):
+        self.admin()
+        self.client.post("/mobile/pesu/save", {})
+        self.assertEqual(self.sent()["data"], {"kind": "config"})
+        self.post.reset_mock()
+        self.client.post("/mobile/radio/save", {"radio_enabled": "on", "heartbeat": "15", "stale": "45"})
+        self.assertEqual(self.sent()["data"], {"kind": "config"})
+
+    def test_banner(self):
+        self.admin()
+        r = self.client.post("/mobile/live/banner", json.dumps({"title": "Hi", "text": "New things", "link": "https://x.example"}),
+                             content_type="application/json")
+        self.assertEqual(r.status_code, 200)
+        m = self.sent()
+        self.assertEqual((m["room"], m["data"]["kind"], m["data"]["title"]), ("all", "banner", "Hi"))
+        bad = self.client.post("/mobile/live/banner", json.dumps({"title": "x", "link": "javascript:alert(1)"}),
+                               content_type="application/json")
+        self.assertEqual(bad.status_code, 400)
+        self.assertEqual(self.client.post("/mobile/live/banner", "{}", content_type="application/json").status_code, 400)
+
+    def test_live_page_and_labels(self):
+        self.admin()
+        self.assertContains(self.client.get("/mobile/live"), "Banner, right now")
+        a = AppAccount.objects.create(name="Asha", email="asha@example.org")
+        d = AppDevice.objects.create(device_id="d1", fcm_token="t", device_model="Pixel 9", app_version="11")
+        PesuUser.objects.create(code="ABCD2345", name="Kavi", adult_at=timezone.now())
+        r = self.client.post("/mobile/live/labels", json.dumps({"people": [
+            {"sub": f"acct:{a.id}", "dev": d.id}, {"sub": "pesu:ABCD2345", "dev": None}, {"sub": "dev:999", "dev": 999},
+        ]}), content_type="application/json").json()
+        rows = r["rows"]
+        self.assertEqual(rows[0], {"who": "Asha", "account_id": a.id, "device": "Pixel 9", "version": "11", "device_id": d.id})
+        self.assertEqual([x["who"] for x in rows[1:]], ["Pesu ABCD-2345 · Kavi", "Signed out"])

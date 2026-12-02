@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{% block title %}Live{% endblock %}
+
+{% block content %}
+<div class="page-head">
+    <div class="titles">
+        <h1>Live</h1>
+        <p class="page-sub">Who has SyncUp open right now, and a banner they see at once. Through SyncUp Live, the relay.</p>
+    </div>
+</div>
+
+{% if not configured %}
+<div class="card"><div class="card-body">
+    <b>SyncUp Live isn't set up.</b> Add <code>LIVE_URL</code> and <code>LIVE_SECRET</code> to the server's <code>.env</code>
+    (see <code>cloudflare/live-relay/README.md</code>) and reload the web app.
+</div></div>
+{% else %}
+<div class="stats cols-3">
+    <div class="stat"><span class="stat-label">{% icon "activity" %}Open now</span><span class="stat-value" id="liveCount">—</span><span class="stat-meta" id="liveMeta">connecting…</span></div>
+    <div class="stat"><span class="stat-label">{% icon "users" %}Signed in</span><span class="stat-value" id="liveSigned">—</span><span class="stat-meta">accounts with SyncUp open</span></div>
+    <div class="stat"><span class="stat-label">{% icon "server" %}Relay</span><span class="stat-value" id="liveState" style="font-size:18px">…</span><span class="stat-meta truncate">{{ relay }}</span></div>
+</div>
+
+<div class="card">
+    <div class="card-head">{% icon "bell-ring" %}<h2 style="flex:1 1 auto">Banner, right now</h2></div>
+    <form id="bannerForm" class="card-body stack">
+        <div class="form-grid">
+            <div class="field">
+                <label class="label" for="bTitle">Title</label>
+                <input class="input" id="bTitle" maxlength="80" placeholder="e.g. New in SyncUp">
+            </div>
+            <div class="field">
+                <label class="label" for="bLink">Link <span class="opt">optional</span></label>
+                <input class="input" id="bLink" maxlength="500" placeholder="https://…">
+            </div>
+            <div class="field span-2">
+                <label class="label" for="bText">Message</label>
+                <textarea class="input" id="bText" rows="2" maxlength="300" placeholder="What everyone with SyncUp open sees at the top of the app"></textarea>
+                <span class="help">Shows at once on every phone that has SyncUp open. Nothing is kept: phones that open SyncUp later won't see it — use Push notifications or the App config announcement for that.</span>
+            </div>
+        </div>
+        <div><button class="btn btn-primary" type="submit">{% icon "send" %}Show the banner</button></div>
+    </form>
+</div>
+
+<div class="card">
+    <div class="card-head">{% icon "smartphone" %}<h2 style="flex:1 1 auto">Open now</h2><button class="btn btn-sm" id="liveRefresh" type="button">{% icon "refresh-cw" %}Refresh</button></div>
+    <div class="table-wrap">
+        <table class="table table-stack">
+            <thead><tr><th>Who</th><th>Device</th><th>Version</th></tr></thead>
+            <tbody id="liveRows"><tr><td colspan="3"><div class="empty">Connecting to Live…</div></td></tr></tbody>
+        </table>
+    </div>
+</div>
+
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+    var URL_LABELS = "{% url 'mobile_live_labels' %}", URL_BANNER = "{% url 'mobile_live_banner' %}";
+    var ACCOUNT = "{% url 'mobile_account_edit' 0 %}";
+    function esc(s) { var d = document.createElement("div"); d.textContent = s == null ? "" : s; return d.innerHTML; }
+    var rows = document.getElementById("liveRows");
+
+    function load() {
+        if (!App.relay.up()) {
+            document.getElementById("liveState").textContent = "Not connected";
+            document.getElementById("liveMeta").textContent = "retrying…";
+            return;
+        }
+        document.getElementById("liveState").textContent = "Connected";
+        App.relay.who("all").then(function (w) {
+            return App.fetchJSON(URL_LABELS, { method: "POST", body: { people: w.people || [] } });
+        }).then(function (d) {
+            var list = d.rows || [];
+            document.getElementById("liveCount").textContent = list.length;
+            document.getElementById("liveMeta").textContent = "updated " + new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+            var accounts = {};
+            list.forEach(function (r) { if (r.account_id) accounts[r.account_id] = 1; });
+            document.getElementById("liveSigned").textContent = Object.keys(accounts).length;
+            rows.innerHTML = list.length ? list.map(function (r) {
+                var who = r.account_id ? '<a href="' + ACCOUNT.replace(/0$/, r.account_id) + '">' + esc(r.who) + "</a>" : esc(r.who);
+                return "<tr><td data-label='Who'>" + who + "</td><td data-label='Device'>" + esc(r.device || "—") +
+                    "</td><td data-label='Version'>" + esc(r.version || "—") + "</td></tr>";
+            }).join("") : "<tr><td colspan='3'><div class='empty'>Nobody has SyncUp open right now.</div></td></tr>";
+        }).catch(function (err) { App.toast("Couldn't load who's online: " + err.message, "error"); });
+    }
+    document.getElementById("liveRefresh").addEventListener("click", load);
+    setTimeout(load, 1500);
+    setInterval(function () { if (!document.hidden) load(); }, 15000);
+
+    document.getElementById("bannerForm").addEventListener("submit", function (e) {
+        e.preventDefault();
+        var body = { title: document.getElementById("bTitle").value, text: document.getElementById("bText").value,
+                     link: document.getElementById("bLink").value };
+        App.fetchJSON(URL_BANNER, { method: "POST", body: body })
+            .then(function () { App.toast("The banner is on every open SyncUp now.", "success"); })
+            .catch(function (err) { App.toast(err.message, "error"); });
+    });
+});
+</script>
+{% endif %}
+{% endblock %}

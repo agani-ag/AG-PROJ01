@@ -37,6 +37,8 @@ def save(request):
     cfg = AppConfig.load()
     cfg.pesu_enabled = request.POST.get("pesu_enabled") == "on"
     cfg.save(update_fields=["pesu_enabled", "updated_at"])
+    from . import live
+    live.config_changed()  # open apps show or hide Pesu at once
     messages.success(request, "Pesu is on." if cfg.pesu_enabled else "Pesu is off.")
     return redirect("mobile_pesu")
 

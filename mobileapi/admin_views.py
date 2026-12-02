@@ -71,6 +71,11 @@ superuser_required = user_passes_test(
 )
 
 
+def _live_config_changed():
+    from . import live  # lazy: live.py imports this module
+    live.config_changed()
+
+
 # ------------------------------------------------------------------ Dashboard
 @superuser_required
 def dashboard(request):
@@ -748,6 +753,7 @@ def radio_save(request):
         "radio_enabled", "radio_heartbeat_interval_seconds",
         "radio_stale_after_seconds", "updated_at",
     ])
+    _live_config_changed()  # open apps show or hide Radio at once
     messages.success(request, "Radio settings saved.")
     return redirect("mobile_radio")
 
@@ -914,6 +920,7 @@ def config(request):
         form = AppConfigForm(request.POST, instance=cfg)
         if form.is_valid():
             form.save()
+            _live_config_changed()  # chat, sign-up and the rest take effect in open apps at once
             messages.success(request, "Configuration saved.")
             return redirect("mobile_config")
         messages.error(request, form.errors.as_text())

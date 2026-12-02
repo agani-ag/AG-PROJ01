@@ -4,6 +4,7 @@
     {% if m.url %}
         {% if m.kind == "image" %}<a href="{{ m.url }}" target="_blank" rel="noopener"><img src="{{ m.url }}" alt="Picture" loading="lazy"></a>
         {% elif m.kind == "video" %}<video src="{{ m.url }}" controls preload="metadata"></video>
+        {% elif m.kind == "file" %}<a href="{{ m.url }}" target="_blank" rel="noopener">Download the file</a>
         {% else %}<audio src="{{ m.url }}" controls preload="metadata"></audio>{% endif %}
     {% endif %}
 </div>

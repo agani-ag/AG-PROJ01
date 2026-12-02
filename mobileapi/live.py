@@ -1,25 +1,32 @@
 """SyncUp Live (user, 2 Dec 2026): tickets for the live relay — a Cloudflare Worker (cloudflare/live-relay) that phones
-and the admin portal connect OUT to with a WebSocket. PythonAnywhere can't hold WebSockets, and never needs to call
-the relay: it only signs short tickets (HMAC-SHA256 with LIVE_SECRET, which the Worker shares) saying which ROOMS
-someone listens to, may join and may send to. Only signals go through the relay (something changed, typing, who's
-online, a Together activity's state) — content still goes through this API. No LIVE_URL / LIVE_SECRET = no relay:
-the app keeps polling + pushes.
+and the admin portal connect OUT to with a WebSocket. PythonAnywhere can't hold WebSockets: it signs short tickets
+(HMAC-SHA256 with LIVE_SECRET, which the Worker shares) saying which ROOMS someone listens to, may join and may send
+to, and it can [publish] a signal itself (POST to the relay; .workers.dev is on PythonAnywhere's allowlist). Only
+signals go through the relay (something changed, typing, who's online, a Together activity's state, a remote's key)
+— content still goes through this API. No LIVE_URL / LIVE_SECRET = no relay: the app keeps polling + pushes.
 
-Rooms:  acct:<id> (an account's phones)  ·  agents (support agents and the admin portal)  ·  pesu:<code> (a Pesu ID)
-        dev:<id> (one install)  ·  room:<anything> (Share and Together activities: whoever knows the name)
+Rooms:  all (every open app)  ·  acct:<id> (an account's devices: remote, send to my device, instant sync)
+        agents (support agents and the portal)  ·  admin (the portal)  ·  pesu:<code> (a Pesu ID)
+        dev:<id> (one install)  ·  room:<anything> (Share and Together: whoever knows the name)
 """
 import base64
 import hashlib
 import hmac
 import json
+import logging
 import time
 
+import requests
 from django.conf import settings
 from django.http import JsonResponse
-from django.views.decorators.http import require_GET
+from django.shortcuts import render
+from django.views.decorators.http import require_GET, require_POST
 
 from .admin_views import superuser_required
-from .models import AppConfig, AppDevice
+from .auth import json_body
+from .models import AppAccount, AppConfig, AppDevice, PesuUser
+
+logger = logging.getLogger(__name__)
 
 TTL = 60 * 60  # an hour; the app fetches a new ticket when it reconnects
 
@@ -32,16 +39,46 @@ def _b64(raw):
     return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
 
 
-def make_ticket(sub, listen, join=(), pub=(), ttl=TTL, secret=None, now=None):
+def make_ticket(sub, listen, join=(), pub=(), ttl=TTL, secret=None, now=None, dev=None):
     claims = {"sub": sub, "listen": list(listen), "join": list(join), "pub": list(pub),
               "exp": int((now or time.time()) + ttl)}
+    if dev is not None:
+        claims["dev"] = dev
     body = _b64(json.dumps(claims, separators=(",", ":")).encode())
     sig = hmac.new((secret or settings.LIVE_SECRET).encode(), body.encode(), hashlib.sha256).digest()
     return f"{body}.{_b64(sig)}", claims
 
 
-def _answer(sub, listen, join, pub):
-    ticket, claims = make_ticket(sub, listen, join, pub)
+def _http_base():
+    url = settings.LIVE_URL
+    url = "https://" + url[len("wss://"):] if url.startswith("wss://") else ("http://" + url[len("ws://"):] if url.startswith("ws://") else url)
+    return url[:-len("/live")] if url.endswith("/live") else url.rstrip("/")
+
+
+def publish(room, data, timeout=(3, 5)):
+    """The server sends a signal to everyone listening to [room]. Best effort: False (and a log line) when the relay
+    isn't set up or can't be reached — nothing may depend on it."""
+    if not configured():
+        return False
+    body = json.dumps({"room": room, "data": data, "ts": int(time.time())}, separators=(",", ":"))
+    sig = hmac.new(settings.LIVE_SECRET.encode(), body.encode(), hashlib.sha256).hexdigest()
+    try:
+        r = requests.post(f"{_http_base()}/publish", data=body.encode(), timeout=timeout,
+                          headers={"Content-Type": "application/json", "X-Live-Signature": sig})
+        r.raise_for_status()
+        return True
+    except Exception as e:  # noqa: BLE001
+        logger.info("Live publish to %s failed: %s", room, e)
+        return False
+
+
+def config_changed():
+    """An admin switch changed (chat, Radio, Pesu, App config): open apps fetch the config at once."""
+    publish("all", {"kind": "config"})
+
+
+def _answer(sub, listen, join, pub, dev=None):
+    ticket, claims = make_ticket(sub, listen, join, pub, dev=dev)
     return JsonResponse({"url": settings.LIVE_URL, "ticket": ticket, "exp": claims["exp"], "sub": sub,
                          "listen": claims["listen"]})
 
@@ -58,7 +95,7 @@ def _device(request):
 @require_GET
 def ticket(request):
     """A ticket for this phone: Bearer (signed in), X-Pesu-Key (Pesu, signed out) and/or X-Device-Id + X-Device-Secret
-    (any install). Each adds its rooms."""
+    (any install). Each adds its rooms; every app also hears "all" (banners, settings changes)."""
     if not configured():
         return JsonResponse({"error": "Live isn't set up."}, status=503)
     from . import pesu  # Pesu's own rules for who is who (a key alone, or the account's ID)
@@ -68,30 +105,86 @@ def ticket(request):
         return refused
     device = _device(request)
     cfg = AppConfig.load()
-    listen, pub = [], ["room:*"]
+    mine, pub = [], ["room:*"]
     if account is not None:
-        listen.append(f"acct:{account.id}")
-        pub.append(f"acct:{account.id}")
-        if cfg.chat_enabled:
-            pub.append("agents")
-            if account.admin_chat_mode:
-                listen.append("agents")
-                pub.append("acct:*")
-    if user is not None and not user.banned_at and cfg.pesu_enabled:
-        listen.append(f"pesu:{user.code}")
-        pub.append("pesu:*")
+        mine.append(f"acct:{account.id}")
+        pub.append(f"acct:{account.id}")  # its own devices: remote, send to my device, instant sync
     if device is not None:
-        listen.append(f"dev:{device.id}")
-    if not listen:
+        mine.append(f"dev:{device.id}")
+    if user is not None and not user.banned_at and cfg.pesu_enabled:
+        mine.append(f"pesu:{user.code}")
+        pub.append("pesu:*")
+    if not mine:
         return JsonResponse({"error": "Who are you?"}, status=401)
-    sub = listen[0]
-    return _answer(sub, listen, ["room:*"], pub)
+    listen = list(mine)
+    if account is not None and cfg.chat_enabled:
+        pub.append("agents")
+        if account.admin_chat_mode:
+            listen.append("agents")
+            pub.append("acct:*")
+    listen.append("all")
+    return _answer(mine[0], listen, ["room:*"], pub, dev=device.id if device is not None else None)
 
 
 @require_GET
 @superuser_required
 def console_ticket(request):
-    """The admin portal's ticket: it hears the support agents' room and can nudge any account's phones."""
+    """The admin portal's ticket: it hears the support agents' room and its own alerts, can nudge any account's
+    devices, and can see who is online ("who" on all)."""
     if not configured():
         return JsonResponse({"error": "Live isn't set up."}, status=503)
-    return _answer(f"admin:{request.user.get_username()}", ["agents"], [], ["agents", "acct:*"])
+    return _answer(f"admin:{request.user.get_username()}", ["agents", "admin"], [], ["agents", "acct:*", "all"])
+
+
+# --------------------------------------------------------------------------- console → Live page
+@superuser_required
+def live_page(request):
+    return render(request, "mobileapi/live.html", {"configured": configured(), "relay": _http_base() if configured() else ""})
+
+
+@require_POST
+@superuser_required
+def labels(request):
+    """Names for who's online: {people: [{sub, dev}]} → one row per connection, newest phones first."""
+    body = json_body(request) or {}
+    people = [p for p in (body.get("people") or []) if isinstance(p, dict)][:2000]
+    acct_ids = {int(p["sub"][5:]) for p in people if str(p.get("sub", "")).startswith("acct:") and p["sub"][5:].isdigit()}
+    dev_ids = {int(p["dev"]) for p in people if str(p.get("dev") or "").isdigit()}
+    pesu_codes = {p["sub"][5:] for p in people if str(p.get("sub", "")).startswith("pesu:")}
+    accounts = {a.id: a for a in AppAccount.objects.filter(id__in=acct_ids).only("id", "name", "email", "phone")}
+    devices = {d.id: d for d in AppDevice.objects.filter(id__in=dev_ids).only("id", "device_model", "app_version", "account_id")}
+    pesus = {u.code: u for u in PesuUser.objects.filter(code__in=pesu_codes).only("code", "name")}
+    rows = []
+    for p in people:
+        sub, dev = str(p.get("sub", "")), p.get("dev")
+        d = devices.get(int(dev)) if str(dev or "").isdigit() else None
+        who, account_id = "Signed out", None
+        if sub.startswith("acct:") and sub[5:].isdigit() and int(sub[5:]) in accounts:
+            a = accounts[int(sub[5:])]
+            who, account_id = a.name or a.email or a.phone or f"Account {a.id}", a.id
+        elif sub.startswith("pesu:") and sub[5:] in pesus:
+            u = pesus[sub[5:]]
+            who = f"Pesu {u.shown_code}" + (f" · {u.name}" if u.name else "")
+        rows.append({"who": who, "account_id": account_id, "device": d.device_model if d else "",
+                     "version": d.app_version if d else "", "device_id": d.id if d else None})
+    rows.sort(key=lambda r: (r["account_id"] is None, r["who"].lower()))
+    return JsonResponse({"rows": rows})
+
+
+@require_POST
+@superuser_required
+def banner(request):
+    """A banner on every open app, right now: {title, text, link?}. Nothing is kept — it's for whoever is online."""
+    body = json_body(request) or {}
+    title = str(body.get("title") or "").strip()[:80]
+    text = str(body.get("text") or "").strip()[:300]
+    link = str(body.get("link") or "").strip()[:500]
+    if not title and not text:
+        return JsonResponse({"error": "Write a title or a message."}, status=400)
+    if link and not link.startswith(("https://", "http://")):
+        return JsonResponse({"error": "The link must start with https://"}, status=400)
+    if not configured():
+        return JsonResponse({"error": "Live isn't set up."}, status=503)
+    ok = publish("all", {"kind": "banner", "title": title, "text": text, "link": link,
+                         "by": request.user.get_username(), "id": int(time.time() * 1000)})
+    return JsonResponse({"ok": ok} if ok else {"error": "The relay couldn't be reached. Try again."}, status=200 if ok else 502)

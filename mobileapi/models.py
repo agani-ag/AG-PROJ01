@@ -1603,6 +1603,9 @@ class PesuMessage(models.Model):
     media_width = models.PositiveIntegerField(null=True, blank=True)
     media_height = models.PositiveIntegerField(null=True, blank=True)
     media_seconds = models.FloatField(null=True, blank=True)
+    # A file (kind "file", any type): its name and size as sent.
+    media_name = models.CharField(max_length=120, blank=True, default="")
+    media_bytes = models.BigIntegerField(null=True, blank=True)
     created_at = models.DateTimeField(default=timezone.now, db_index=True)
 
     def __str__(self):
@@ -1644,3 +1647,32 @@ class PesuReport(models.Model):
 
     def __str__(self):
         return f"{self.get_reason_display()}: {self.who_code}"
+
+
+def new_drop_code():
+    return "".join(secrets.choice(PESU_CODE_ALPHABET) for _ in range(6))
+
+
+class ShareDrop(models.Model):
+    """Share across the internet (user, 2 Dec 2026): one file uploaded to Cloudinary for someone else to fetch — by
+    its CODE (6 letters/digits, shown ABC-DEF), or sent to the person's own other device through SyncUp Live. Gone
+    after a day (cleanup removes the upload too)."""
+    code = models.CharField(max_length=6, unique=True, default=new_drop_code)
+    resource_type = models.CharField(max_length=6)  # image / video / raw
+    public_id = models.CharField(max_length=255)
+    url = models.CharField(max_length=1000)
+    name = models.CharField(max_length=120)
+    size = models.BigIntegerField(default=0)
+    mime = models.CharField(max_length=100, blank=True, default="")
+    account = models.ForeignKey(AppAccount, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    device = models.ForeignKey(AppDevice, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    downloads = models.PositiveIntegerField(default=0)
+    created_at = models.DateTimeField(default=timezone.now)
+    expires_at = models.DateTimeField(db_index=True)
+
+    def __str__(self):
+        return f"{self.shown_code} {self.name}"
+
+    @property
+    def shown_code(self):
+        return f"{self.code[:3]}-{self.code[3:]}"

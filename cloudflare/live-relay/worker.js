@@ -11,8 +11,11 @@
 //   claims = { sub, listen: [rooms], join: [patterns], pub: [patterns], exp }   ("room:*" = any room starting "room:")
 //
 // Client → relay:  {t:"pub", room, data}  {t:"join", room}  {t:"leave", room}  {t:"who", room}  {t:"ping"}
-// Relay → client:  {t:"hello", sub, rooms}  {t:"msg", room, from, data}  {t:"who", room, subs}  {t:"pong"}
+// Relay → client:  {t:"hello", sub, rooms}  {t:"msg", room, from, data}  {t:"who", room, subs, people}  {t:"pong"}
 //                  {t:"error", error}       (closes with 4001 when the ticket runs out: fetch a new one)
+//
+// The SyncUp server can send too (POST /publish, body {room, data, ts}, header X-Live-Signature = hex HMAC of the
+// body with LIVE_SECRET; older than a minute is refused) — e.g. "the settings changed" to everyone.
 
 const MAX_MESSAGE = 8 * 1024;     // bytes: signals only
 const MAX_ROOMS = 50;             // rooms one socket listens to
@@ -28,6 +31,13 @@ function b64urlToBytes(s) {
   const out = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
   return out;
+}
+
+async function verifyBody(body, signature, secret) {
+  if (!secret || !/^[0-9a-f]{64}$/.test(signature || "")) return false;
+  const key = await crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["verify"]);
+  const sig = new Uint8Array(signature.match(/../g).map((h) => parseInt(h, 16)));
+  return crypto.subtle.verify("HMAC", key, sig, enc.encode(body));
 }
 
 async function verifyTicket(ticket, secret) {
@@ -53,6 +63,19 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname === "/health") return new Response("ok", { headers: { "Cache-Control": "no-store" } });
+    if (url.pathname === "/publish" && request.method === "POST") {
+      const body = await request.text();
+      if (body.length > MAX_MESSAGE || !(await verifyBody(body, request.headers.get("X-Live-Signature"), env.LIVE_SECRET))) {
+        return new Response("Bad signature", { status: 401 });
+      }
+      let m;
+      try { m = JSON.parse(body); } catch { return new Response("Not JSON", { status: 400 }); }
+      if (typeof m.room !== "string" || !m.room || !(Math.abs(Date.now() / 1000 - (m.ts || 0)) < 60)) {
+        return new Response("Bad message", { status: 400 });
+      }
+      const hub = env.HUB.get(env.HUB.idFromName("hub"));
+      return hub.fetch(new Request("https://hub/publish", { method: "POST", body }));
+    }
     if (url.pathname !== "/live") return new Response("Not found", { status: 404 });
     if (request.headers.get("Upgrade") !== "websocket") return new Response("Expected a WebSocket", { status: 426 });
     const claims = await verifyTicket(url.searchParams.get("ticket"), env.LIVE_SECRET);
@@ -74,13 +97,18 @@ export class Hub {
   }
 
   async fetch(request) {
+    if (new URL(request.url).pathname === "/publish") {
+      const m = JSON.parse(await request.text());
+      const sent = this.send(null, m.room, JSON.stringify({ t: "msg", room: m.room, from: "server", data: m.data ?? null }));
+      return new Response(JSON.stringify({ sent }), { headers: { "Content-Type": "application/json" } });
+    }
     const claims = JSON.parse(request.headers.get("X-Live-Claims") || "{}");
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
     this.ctx.acceptWebSocket(server);
     const listen = Array.isArray(claims.listen) ? claims.listen.filter((r) => typeof r === "string").slice(0, MAX_ROOMS) : [];
     server.serializeAttachment({
-      sub: claims.sub, exp: claims.exp, listen,
+      sub: claims.sub, dev: claims.dev ?? null, exp: claims.exp, listen,
       join: claims.join || [], pub: claims.pub || [],
       tokens: BURST, at: Date.now(),
     });
@@ -123,25 +151,23 @@ export class Hub {
           ws.send(JSON.stringify({ t: "error", error: "can't send to " + String(m.room) }));
           break;
         }
-        const out = JSON.stringify({ t: "msg", room: m.room, from: a.sub, data: m.data ?? null });
-        for (const other of this.ctx.getWebSockets()) {
-          if (other === ws) continue;
-          const b = other.deserializeAttachment();
-          if (b && b.listen.includes(m.room)) {
-            try { other.send(out); } catch { /* it's going away */ }
-          }
-        }
+        this.send(ws, m.room, JSON.stringify({ t: "msg", room: m.room, from: a.sub, data: m.data ?? null }));
         break;
       }
       case "who": {
         // Who listens to a room you may send to or listen to (Pesu "online", a Together room's members).
         if (allowed(a.pub, m.room) || a.listen.includes(m.room)) {
+          // subs: who (each once); people: every connection, with its install when it has one.
           const subs = new Set();
+          const people = [];
           for (const other of this.ctx.getWebSockets()) {
             const b = other.deserializeAttachment();
-            if (b && b.listen.includes(m.room)) subs.add(b.sub);
+            if (b && b.listen.includes(m.room)) {
+              subs.add(b.sub);
+              people.push({ sub: b.sub, dev: b.dev });
+            }
           }
-          ws.send(JSON.stringify({ t: "who", room: m.room, subs: [...subs] }));
+          ws.send(JSON.stringify({ t: "who", room: m.room, subs: [...subs], people: people.slice(0, 2000) }));
         }
         break;
       }
@@ -149,6 +175,19 @@ export class Hub {
         ws.send(JSON.stringify({ t: "error", error: "unknown" }));
     }
     ws.serializeAttachment(a);
+  }
+
+  /** [out] to every socket listening to [room] but [except]; how many it reached. */
+  send(except, room, out) {
+    let n = 0;
+    for (const other of this.ctx.getWebSockets()) {
+      if (other === except) continue;
+      const b = other.deserializeAttachment();
+      if (b && b.listen.includes(room)) {
+        try { other.send(out); n++; } catch { /* it's going away */ }
+      }
+    }
+    return n;
   }
 
   async webSocketClose(ws, code, reason) {

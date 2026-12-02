@@ -620,28 +620,13 @@ document.addEventListener("DOMContentLoaded", function () {
     }
     // SyncUp Live (mobileapi/live.py): new messages arrive at once through the relay when it's set up; the timers
     // below keep working without it, and look much less often while it's connected.
-    var live = null, liveWait = 2000, tick = 0;
-    function liveUp() { return !!(live && live.readyState === 1); }
-    function liveNudge(accountId) {
-        if (liveUp()) live.send(JSON.stringify({ t: "pub", room: "acct:" + accountId, data: { kind: "chat" } }));
-    }
-    function liveConnect() {
-        fetch("{% url 'mobile_live_ticket' %}", { credentials: "same-origin" })
-            .then(function (r) { if (r.status === 503) throw new Error("off"); if (!r.ok) throw new Error("later"); return r.json(); })
-            .then(function (t) {
-                live = new WebSocket(t.url + "?ticket=" + encodeURIComponent(t.ticket));
-                live.onopen = function () { liveWait = 2000; };
-                live.onmessage = function (e) {
-                    var m; try { m = JSON.parse(e.data); } catch (x) { return; }
-                    if (m.t === "msg" && m.data && m.data.kind === "chat") { loadList(); loadThread(); }
-                };
-                live.onclose = function () { live = null; setTimeout(liveConnect, liveWait); liveWait = Math.min(liveWait * 2, 60000); };
-            })
-            .catch(function (err) {
-                if (err.message !== "off") { setTimeout(liveConnect, liveWait); liveWait = Math.min(liveWait * 2, 60000); }
-            });
-    }
-    liveConnect();
+    // The page's relay connection is app.js's (App.relay), shared with the report alerts.
+    var tick = 0;
+    function liveUp() { return !!(App.relay && App.relay.up()); }
+    function liveNudge(accountId) { if (App.relay) App.relay.send("acct:" + accountId, { kind: "chat" }); }
+    if (App.relay) App.relay.on(function (m) {
+        if (m.t === "msg" && m.data && m.data.kind === "chat") { loadList(); loadThread(); }
+    });
 
     loadList();
     setInterval(function () { if (!liveUp() || tick % 3 === 0) loadList(); }, 10000);

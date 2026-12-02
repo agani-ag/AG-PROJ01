@@ -134,6 +134,9 @@ urlpatterns = [
 
     # Pesu (anonymous chat): the switch, counts and reports — only reported chats can be read
     path("live/ticket", live.console_ticket, name="mobile_live_ticket"),  # the portal joins the live relay
+    path("live", live.live_page, name="mobile_live"),
+    path("live/labels", live.labels, name="mobile_live_labels"),
+    path("live/banner", live.banner, name="mobile_live_banner"),
     path("pesu", pesu_admin.home, name="mobile_pesu"),
     path("pesu/save", pesu_admin.save, name="mobile_pesu_save"),
     path("pesu/reports/<int:report_id>", pesu_admin.report_detail, name="mobile_pesu_report"),

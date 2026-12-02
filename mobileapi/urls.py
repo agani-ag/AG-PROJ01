@@ -5,6 +5,7 @@ from . import views
 from . import chat_api
 from . import pesu
 from . import live
+from . import drops
 from . import radio
 from . import account_views
 from . import browser_sync
@@ -77,6 +78,10 @@ urlpatterns = [
     path("pesu/unblock", pesu.unblock, name="app_pesu_unblock"),
     path("pesu/blocked", pesu.blocked, name="app_pesu_blocked"),
     path("live/ticket", live.ticket, name="app_live_ticket"),  # SyncUp Live relay (live.py)
+    # Share across the internet (drops.py): a file by code, or to my other device
+    path("drops/sign", drops.sign, name="app_drop_sign"),
+    path("drops", drops.create, name="app_drop_create"),
+    path("drops/<str:code>", drops.fetch, name="app_drop_fetch"),
     path("config", views.config, name="app_config"),
     path("shortcuts", home_shortcuts.catalog, name="app_shortcuts"),  # home page catalogue, no sign-in
     path("dns", dns_services.catalog, name="app_dns"),  # DNS services for browsing, no sign-in

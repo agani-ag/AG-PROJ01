@@ -159,7 +159,7 @@ def message_dict(m, me):
     media = None
     if m.media_url:
         media = {"kind": m.media_kind, "url": m.media_url, "width": m.media_width, "height": m.media_height,
-                 "seconds": m.media_seconds}
+                 "seconds": m.media_seconds, "name": m.media_name, "bytes": m.media_bytes}
     return {"id": m.id, "mine": m.sender_id == me.id, "text": m.text, "media": media, "at_ms": _ms(m.created_at)}
 
 
@@ -213,14 +213,14 @@ def media_folder(user):
 
 
 def _resource_type(kind):
-    return "image" if kind == "image" else "video"
+    return {"image": "image", "file": "raw"}.get(kind, "video")
 
 
 def media_fields(result, user, kind):
     """The message's media fields from Cloudinary's upload answer, or None when it isn't a real upload into the
     sender's folder."""
     r = result if isinstance(result, dict) else {}
-    if kind not in ("image", "video", "audio"):
+    if kind not in ("image", "video", "audio", "file"):
         return None
     rt = _resource_type(kind)
     pid, version, url = str(r.get("public_id") or ""), r.get("version"), str(r.get("secure_url") or "")
@@ -235,10 +235,13 @@ def media_fields(result, user, kind):
         except (TypeError, ValueError):
             return None
 
+    pictured = kind in ("image", "video")
     return {"media_kind": kind, "media_url": url[:1000], "media_public_id": pid[:255],
-            "media_width": num("width") if kind != "audio" else None,
-            "media_height": num("height") if kind != "audio" else None,
-            "media_seconds": num("duration", float) if kind != "image" else None}
+            "media_width": num("width") if pictured else None,
+            "media_height": num("height") if pictured else None,
+            "media_seconds": num("duration", float) if kind in ("video", "audio") else None,
+            "media_name": pid.rsplit("/", 1)[-1][:120] if kind == "file" else "",
+            "media_bytes": num("bytes")}
 
 
 def protected_media():
@@ -281,13 +284,17 @@ def delete_media(messages_qs):
 @pesu_api()
 def media(request):
     """A signed Cloudinary upload for one picture / video / voice note into the sender's own folder."""
-    kind = str((json_body(request) or {}).get("kind") or "")
-    if kind not in ("image", "video", "audio"):
-        return _no("Choose a picture, a video or a voice note.", 400)
+    body = json_body(request) or {}
+    kind = str(body.get("kind") or "")
+    if kind not in ("image", "video", "audio", "file"):
+        return _no("Choose a picture, a video, a voice note or a file.", 400)
     if not cloud_api.configured():
         return _no("Photos and videos can't be sent right now.", 503)
     folder = media_folder(request.pesu)
-    params = {"public_id": f"{folder}/{secrets.token_hex(8)}", "timestamp": str(int(time.time())),
+    # A file keeps its name at the end of its link (it's what the other person saves it as).
+    from .drops import safe_name
+    tail = f"/{safe_name(body.get('name'))}" if kind == "file" else ""
+    params = {"public_id": f"{folder}/{secrets.token_hex(8)}{tail}", "timestamp": str(int(time.time())),
               "tags": "syncup_pesu"}
     if cloud_api.folder_mode() == "dynamic":
         params["asset_folder"] = folder
@@ -295,7 +302,7 @@ def media(request):
     return JsonResponse({
         "url": f"https://api.cloudinary.com/v1_1/{cloud_api.cloud_name()}/{_resource_type(kind)}/upload",
         "params": {**params, "signature": cloud_api.sign(params, secret), "api_key": key},
-        "max_bytes": IMAGE_MAX_BYTES if kind == "image" else VIDEO_MAX_BYTES,
+        "max_bytes": IMAGE_MAX_BYTES if kind in ("image", "file") else VIDEO_MAX_BYTES,
     })
 
 
@@ -729,8 +736,11 @@ def report(request, chat_id):
         reason = "other"
     peer = chat.peer(me_)
     if not PesuReport.objects.filter(chat=chat, by=me_, status="open").exists():
-        PesuReport.objects.create(chat=chat, by=me_, who=peer, by_code=me_.code, who_code=peer.code, reason=reason,
-                                  note=str(body.get("note") or "").strip()[:1000], snapshot=snapshot(chat))
+        rep = PesuReport.objects.create(chat=chat, by=me_, who=peer, by_code=me_.code, who_code=peer.code,
+                                        reason=reason, note=str(body.get("note") or "").strip()[:1000],
+                                        snapshot=snapshot(chat))
+        from . import live  # an alert on the admin portal, at once (when the relay is set up)
+        live.publish("admin", {"kind": "report", "id": rep.id, "reason": rep.get_reason_display()})
     if body.get("block"):
         PesuBlock.objects.get_or_create(by=me_, who=peer)
     return JsonResponse({"ok": True})
