@@ -14,7 +14,7 @@ its own button: <button type="button" class="btn btn-sm" id="ai-open">…Write w
         <div class="field">
             <label class="label" for="ai-about">What is it about?</label>
             <textarea id="ai-about" class="input" rows="3" maxlength="600"
-                      placeholder="{% if ai_kind == 'reminder' %}e.g. Remind people to drink water every morning{% else %}e.g. 20% off bike service this weekend at Murali Bike Service Point{% endif %}"></textarea>
+                      placeholder="{% if ai_kind == 'reminder' %}e.g. Remind people to drink water every morning{% else %}e.g. Weekend offer — 20% off on everything until Sunday night{% endif %}"></textarea>
             <span class="help">Anything already in Title and Message is used too.</span>
         </div>
         <div class="row gap-sm" style="flex-wrap:wrap;align-items:flex-end">
@@ -42,6 +42,9 @@ its own button: <button type="button" class="btn btn-sm" id="ai-open">…Write w
         <label class="check small"><input type="checkbox" id="ai-emojis" checked> Emojis</label>
         <div class="row gap-sm">
             <button type="button" class="btn btn-primary" id="ai-go">{% icon "sparkles" %}Suggest</button>
+            {% if ai_kind != "reminder" %}
+            <button type="button" class="btn" id="ai-random" title="Nothing to type: a fresh idea for your users each time, in the tone and language above">{% icon "shuffle" %}Random</button>
+            {% endif %}
             <span id="ai-status" class="small muted" role="status"></span>
         </div>
         <div class="stack gap-sm" id="ai-options"></div>
@@ -99,29 +102,38 @@ its own button: <button type="button" class="btn btn-sm" id="ai-open">…Write w
         return card;
     }
 
-    go.addEventListener("click", function () {
-        if (!about.value.trim() && !title.value.trim() && !body.value.trim()) {
+    var randomBtn = document.getElementById("ai-random");  // push page only
+    var buttons = [go, randomBtn].filter(Boolean);
+
+    // random: nothing typed is used — the server picks a fresh idea for users (push_ai.random_theme).
+    function write(random) {
+        if (!random && !about.value.trim() && !title.value.trim() && !body.value.trim()) {
             status.textContent = "Say what the " + (KIND === "reminder" ? "reminder" : "notification") + " is about.";
             about.focus();
             return;
         }
-        go.disabled = true;
-        go.setAttribute("aria-busy", "true");
+        var busy = random ? randomBtn : go;
+        buttons.forEach(function (b) { b.disabled = true; });
+        busy.setAttribute("aria-busy", "true");
         status.innerHTML = '<span class="spinner"></span> Writing…';
         list.innerHTML = "";
         App.fetchJSON("{% url 'mobile_push_ai' %}", { method: "POST", body: {
-            kind: KIND, about: about.value, tone: tone.value, language: language.value, emojis: emojis.checked,
-            image: withImage.checked, draft_title: title.value, draft_body: body.value,
+            kind: KIND, random: random, about: about.value, tone: tone.value, language: language.value,
+            emojis: emojis.checked, image: withImage.checked, draft_title: title.value, draft_body: body.value,
         } }).then(function (d) {
-            status.textContent = "Pick one — or press Suggest again for new ideas.";
+            status.textContent = d.theme
+                ? "Idea: " + d.theme + ". Pick one — or press Random for another idea."
+                : "Pick one — or press Suggest again for new ideas.";
             d.options.forEach(function (o) { list.appendChild(option(o, d.limits)); });
         }).catch(function (e) {
             status.textContent = e.message || "Couldn't get suggestions. Please try again.";
         }).then(function () {
-            go.disabled = false;
-            go.removeAttribute("aria-busy");
+            buttons.forEach(function (b) { b.disabled = false; });
+            busy.removeAttribute("aria-busy");
         });
-    });
+    }
+    go.addEventListener("click", function () { write(false); });
+    if (randomBtn) randomBtn.addEventListener("click", function () { write(true); });
 })();
 </script>
 {% endif %}

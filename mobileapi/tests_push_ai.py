@@ -128,6 +128,37 @@ class WriteWithAITests(TestCase):
         self.assertContains(page, 'id="ai-open"')
         self.assertContains(page, 'id="ai-image"')
 
+    def test_random_needs_nothing_typed_and_says_its_idea(self):
+        with mock.patch.object(push_ai, "random_theme", return_value=("Thank you", "a short thank-you to users")):
+            r = self.client.post("/mobile/push/ai", json.dumps({"random": True, "tone": "festive", "draft_title": "Old",
+                                                                 "draft_body": "draft"}), content_type="application/json")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json()["theme"], "Thank you")
+        system, user = self.sent()["messages"]
+        self.assertIn("festive", system["content"])
+        self.assertTrue(user["content"].startswith("About: a short thank-you to users."))
+        self.assertNotIn("Current draft", user["content"])  # a fresh idea, not the draft
+
+    def test_random_ideas(self):
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        friday_morning = datetime(2026, 12, 4, 9, 30, tzinfo=ZoneInfo("Asia/Kolkata"))
+        with override_settings(TIME_ZONE="Asia/Kolkata"):
+            with mock.patch("mobileapi.push_ai.random.choice", side_effect=lambda seq: seq[0]):
+                self.assertEqual(push_ai.random_theme(friday_morning),
+                                 ("Greeting", "a warm good morning greeting to SyncUp users (it is Friday morning)"))
+            with mock.patch("mobileapi.push_ai.random.choice", side_effect=lambda seq: seq[3]):
+                label, idea = push_ai.random_theme(friday_morning)
+                self.assertEqual(label, "Tip: Group")  # the 4th feature, then the 4th idea (a tip)
+                self.assertIn("link up to 8 phones nearby", idea)
+            with mock.patch("mobileapi.push_ai.random.choice", side_effect=lambda seq: seq[-1] if len(seq) == 7 else seq[0]):
+                self.assertEqual(push_ai.random_theme(friday_morning)[0], "December mood")
+        self.assertFalse(any(name == "Cloud" for name, _ in push_ai.FEATURE_TIPS))  # not every account has Cloud
+
+    def test_random_button_only_on_the_push_page(self):
+        self.assertContains(self.client.get("/mobile/push"), 'id="ai-random"')
+        self.assertNotContains(self.client.get("/mobile/reminders"), 'id="ai-random"')
+
     def test_reminders_page_has_it_too(self):
         page = self.client.get("/mobile/reminders")
         self.assertContains(page, 'id="ai-open"')

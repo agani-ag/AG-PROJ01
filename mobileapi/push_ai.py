@@ -8,12 +8,14 @@ picture gets a much shorter message: Android shows about one line under the pict
 """
 import json
 import logging
+import random
 import re
 
 import requests
 from django.conf import settings
 from django.core.cache import cache
 from django.http import JsonResponse
+from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from syncup.views.auth import superuser_required
@@ -26,6 +28,46 @@ TONES = {"friendly": "friendly and warm", "exciting": "exciting and upbeat", "fe
 LANGUAGES = {"english": "English", "tamil": "Tamil (Tamil script)",
              "tanglish": "Tamil written in English letters (Tanglish)", "hindi": "Hindi (Devanagari)"}
 PER_10_MIN = 30  # suggestions an admin can ask for in 10 minutes
+
+# "Random" on the push page (user, 2 Dec 2026): good messages for users with nothing typed — a different idea each
+# press. Only features every user has (Cloud is per account, so it's left out), each described here so the AI can't
+# promise more than SyncUp does.
+FEATURE_TIPS = [
+    ("SyncUp Share", "send photos and files to a phone nearby, with no internet needed"),
+    ("Music", "play the songs saved on their phone, with a live wave when they tap the cover"),
+    ("Radio Party", "play the same music in sync on friends' phones nearby"),
+    ("Group", "link up to 8 phones nearby for music, videos, walkie-talkie and sharing"),
+    ("Calendar & To-do", "plan their day and get a reminder at the right time"),
+    ("Water", "track the water they drink, with gentle reminders"),
+    ("Forest", "watch their own little forest grow a tree for every day of the month"),
+    ("Shopping list", "keep a shopping list in sync and split the bill"),
+    ("Decide", "flip a coin, spin a wheel or ask yes or no when they can't choose"),
+    ("Walkie Talkie", "talk to phones nearby, like a walkie-talkie"),
+    ("Ad blocker", "browse with fewer ads, with one switch in SyncUp's browser"),
+    ("Incognito", "browse privately; everything is wiped when they close it"),
+    ("Sensors", "use their phone as a magnifier, colour picker, network speed test and more"),
+]
+
+
+def random_theme(now=None):
+    """(label shown to the admin, what to write about) — one idea picked at random."""
+    now = timezone.localtime(now) if now else timezone.localtime()
+    h = now.hour
+    part = "morning" if 5 <= h < 12 else "afternoon" if h < 17 else "evening" if h < 22 else "night"
+    day, month = now.strftime("%A"), now.strftime("%B")
+    feature, does = random.choice(FEATURE_TIPS)
+    themes = [
+        ("Greeting", f"a warm good {part} greeting to SyncUp users (it is {day} {part})"),
+        ("Thought for the day", "a short positive thought or bit of motivation for the day"),
+        ("Wellness nudge", "a gentle wellness nudge: drink some water, stretch or take a short break"),
+        (f"Tip: {feature}", f"a tip inviting users to try SyncUp's {feature}, which lets them {does}. "
+                            "Describe it only like that."),
+        (f"{day} feeling", f"a cheerful message that suits a {day}"
+                           + (", with the weekend here or close" if day in ("Friday", "Saturday", "Sunday") else "")),
+        ("Thank you", "a short, sincere thank-you to users for using SyncUp"),
+        (f"{month} mood", f"a light seasonal message for {month}, without naming any festival or date"),
+    ]
+    return random.choice(themes)
 
 
 def configured():
@@ -92,7 +134,8 @@ def _no(message, status):
 @require_POST
 def suggest(request):
     """POST {"kind": "push" | "reminder", "about", "tone", "language", "emojis", "image", "draft_title", "draft_body"} →
-    {"options": [{"title", "message"}, …], "limits": {"title": n, "message": n}}."""
+    {"options": [{"title", "message"}, …], "limits": {"title": n, "message": n}}.
+    {"random": true}: nothing typed is used — a random idea (random_theme), named in "theme"."""
     if not configured():
         return _no("AI isn't set up: add OPENAI_API_KEY to the server's .env.", 503)
     try:
@@ -102,7 +145,12 @@ def suggest(request):
     about = str(body.get("about") or "").strip()[:600]
     draft_title = str(body.get("draft_title") or "").strip()[:200]
     draft_body = str(body.get("draft_body") or "").strip()[:600]
-    if not about and not (draft_title or draft_body):
+    theme = ""
+    if body.get("random"):
+        theme, idea = random_theme()
+        about = f"{idea}. Make it worth opening for everyday users."
+        draft_title = draft_body = ""
+    elif not about and not (draft_title or draft_body):
         return _no("Say what the notification is about.", 400)
     key = f"push_ai:{request.user.pk}"
     cache.add(key, 0, 600)
@@ -128,4 +176,4 @@ def suggest(request):
     if not options:
         return _no("The AI's answer wasn't usable. Please try again.", 502)
     t, m = limits(with_image)
-    return JsonResponse({"options": options, "limits": {"title": t, "message": m}})
+    return JsonResponse({"options": options, "limits": {"title": t, "message": m}, "theme": theme})
