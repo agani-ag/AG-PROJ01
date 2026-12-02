@@ -73,6 +73,9 @@
                 <label class="label" for="{{ form.body.id_for_label }}">Message</label>
                 {{ form.body }}
                 {% for e in form.body.errors %}<span class="error">{% icon "circle-alert" "icon-sm" %}{{ e }}</span>{% endfor %}
+                {% if ai_ready %}
+                <div class="row gap-sm"><button type="button" class="btn btn-sm" id="ai-open">{% icon "sparkles" %}Write with AI</button></div>
+                {% endif %}
             </div>
             <div class="form-grid">
                 <div class="field">
@@ -270,6 +273,52 @@
     </div>
 </form>
 
+{% if ai_ready %}
+{# Write with AI: say what it's about, get three title + message options, one click fills the form (push_ai.py). #}
+<dialog class="modal modal-lg" id="ai-modal" aria-labelledby="ai-modal-title">
+    <div class="modal-head">
+        <h2 id="ai-modal-title">{% icon "sparkles" %} Write with AI</h2>
+        <button type="button" class="btn btn-ghost btn-icon btn-sm" data-close-dialog aria-label="Close">{% icon "x" %}</button>
+    </div>
+    <div class="modal-content stack gap-sm">
+        <div class="field">
+            <label class="label" for="ai-about">What is it about?</label>
+            <textarea id="ai-about" class="input" rows="3" maxlength="600"
+                      placeholder="e.g. 20% off bike service this weekend at Murali Bike Service Point"></textarea>
+            <span class="help">Anything already in Title and Message is used too.</span>
+        </div>
+        <div class="row gap-sm" style="flex-wrap:wrap;align-items:flex-end">
+            <div class="field" style="min-width:170px">
+                <label class="label" for="ai-tone">Tone</label>
+                <select id="ai-tone" class="input">
+                    <option value="friendly">Friendly</option>
+                    <option value="exciting">Exciting</option>
+                    <option value="festive">Festive</option>
+                    <option value="professional">Professional</option>
+                    <option value="urgent">Urgent</option>
+                </select>
+            </div>
+            <div class="field" style="min-width:170px">
+                <label class="label" for="ai-language">Language</label>
+                <select id="ai-language" class="input">
+                    <option value="english">English</option>
+                    <option value="tamil">Tamil</option>
+                    <option value="tanglish">Tanglish</option>
+                    <option value="hindi">Hindi</option>
+                </select>
+            </div>
+        </div>
+        <label class="check small"><input type="checkbox" id="ai-image"> Will have an image — keep the message to one short line (Android cuts it under a picture)</label>
+        <label class="check small"><input type="checkbox" id="ai-emojis" checked> Emojis</label>
+        <div class="row gap-sm">
+            <button type="button" class="btn btn-primary" id="ai-go">{% icon "sparkles" %}Suggest</button>
+            <span id="ai-status" class="small muted" role="status"></span>
+        </div>
+        <div class="stack gap-sm" id="ai-options"></div>
+    </div>
+</dialog>
+{% endif %}
+
 <div class="card">
     <div class="card-head">
         {% icon "clock" %}<h2>Recent sends</h2>
@@ -302,6 +351,85 @@
 {% endblock %}
 
 {% block script %}
+{% if ai_ready %}
+<script>
+// Write with AI: the server asks OpenAI (the key never reaches this page); a picked option fills Title and Message.
+(function () {
+    var modal = document.getElementById("ai-modal");
+    var about = document.getElementById("ai-about"), tone = document.getElementById("ai-tone");
+    var language = document.getElementById("ai-language"), withImage = document.getElementById("ai-image");
+    var emojis = document.getElementById("ai-emojis"), go = document.getElementById("ai-go");
+    var status = document.getElementById("ai-status"), list = document.getElementById("ai-options");
+    var title = document.getElementById("{{ form.title.id_for_label }}");
+    var body = document.getElementById("{{ form.body.id_for_label }}");
+    var image = document.getElementById("{{ form.image_url.id_for_label }}");
+
+    document.getElementById("ai-open").addEventListener("click", function () {
+        withImage.checked = image.value.trim() !== "";  // an image is set: short message
+        status.textContent = "";
+        modal.showModal();
+        about.focus();
+    });
+
+    function fits(text, max) { return text.length <= max; }
+
+    function option(o, limits) {
+        var card = document.createElement("div");
+        card.className = "card";
+        card.style.cssText = "padding:12px 14px;display:flex;gap:12px;align-items:center";
+        var text = document.createElement("div");
+        text.style.cssText = "flex:1;min-width:0";
+        var t = document.createElement("b");
+        t.textContent = o.title;
+        var m = document.createElement("div");
+        m.className = "small";
+        m.textContent = o.message;
+        var n = document.createElement("div");
+        n.className = "small " + (fits(o.title, limits.title) && fits(o.message, limits.message) ? "muted" : "text-danger");
+        n.textContent = "Title " + o.title.length + " · Message " + o.message.length + " characters";
+        text.appendChild(t); text.appendChild(m); text.appendChild(n);
+        var use = document.createElement("button");
+        use.type = "button";
+        use.className = "btn btn-sm";
+        use.textContent = "Use this";
+        use.addEventListener("click", function () {
+            title.value = o.title;
+            body.value = o.message;
+            title.dispatchEvent(new Event("input", { bubbles: true }));  // the preview and counter follow
+            body.dispatchEvent(new Event("input", { bubbles: true }));
+            modal.close();
+            App.toast("Filled in — change anything you like before sending.", "success");
+        });
+        card.appendChild(text); card.appendChild(use);
+        return card;
+    }
+
+    go.addEventListener("click", function () {
+        if (!about.value.trim() && !title.value.trim() && !body.value.trim()) {
+            status.textContent = "Say what the notification is about.";
+            about.focus();
+            return;
+        }
+        go.disabled = true;
+        go.setAttribute("aria-busy", "true");
+        status.innerHTML = '<span class="spinner"></span> Writing…';
+        list.innerHTML = "";
+        App.fetchJSON("{% url 'mobile_push_ai' %}", { method: "POST", body: {
+            about: about.value, tone: tone.value, language: language.value, emojis: emojis.checked,
+            image: withImage.checked, draft_title: title.value, draft_body: body.value,
+        } }).then(function (d) {
+            status.textContent = "Pick one — or press Suggest again for new ideas.";
+            d.options.forEach(function (o) { list.appendChild(option(o, d.limits)); });
+        }).catch(function (e) {
+            status.textContent = e.message || "Couldn't get suggestions. Please try again.";
+        }).then(function () {
+            go.disabled = false;
+            go.removeAttribute("aria-busy");
+        });
+    });
+})();
+</script>
+{% endif %}
 <script>
 (function () {
     var form = document.getElementById("push-form");

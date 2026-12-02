@@ -33,6 +33,7 @@ from . import telegram_backup
 from . import telegram_chats as tg_chats
 from .forms import AppAccountForm, AppConfigForm, AppLinkForm, GeneralLinkForm, PushForm, ReminderForm
 from . import hub_people
+from . import push_ai
 from .chat_views import chat_people as _chat_people, chat_people_payload, clear_chat
 from .cloud_api import usage_text as cloud_usage_text
 from . import partner_api
@@ -1050,6 +1051,7 @@ def push(request):
         "fcm_configured": fcm.is_configured(),
         "all_urls": _distinct_link_urls(),
         "cloud_cfg": _cloudinary_widget_cfg(),
+        "ai_ready": push_ai.configured(),  # "Write with AI" shows only with an OpenAI key
     })
 
 

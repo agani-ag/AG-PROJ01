@@ -185,6 +185,11 @@ USE_CLOUD_STORAGE = bool(CLOUDINARY_CLOUD_NAME and CLOUDINARY_API_KEY and CLOUDI
 CLOUDINARY_UPLOAD_PRESET = os.getenv("CLOUDINARY_UPLOAD_PRESET", "syncup_unsigned")
 CLOUDINARY_FOLDER_PREFIX = os.getenv("CLOUDINARY_FOLDER_PREFIX", "devices")
 
+# OpenAI — optional: "Write with AI" on the push page (mobileapi/push_ai.py). No key = no AI button.
+# OPENAI_MODEL: a small, cheap model by default (OpenAI's own pick for high-volume work, Dec 2026).
+OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
+OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-6-luna")
+
 # ClickSend SMS API credentials
 CLICKSEND_USERNAME = os.getenv("CLICKSEND_USERNAME")
 CLICKSEND_API_KEY = os.getenv("CLICKSEND_API_KEY")

@@ -6,6 +6,7 @@ from . import admin_dns as dns
 from . import admin_shortcuts as sc
 from . import admin_views as v
 from . import cloud_api
+from . import push_ai
 from . import channels_admin as channels
 
 urlpatterns = [
@@ -108,6 +109,7 @@ urlpatterns = [
     path("config", v.config, name="mobile_config"),
     path("remote-config", v.remote_config, name="mobile_remote_config"),
     path("push", v.push, name="mobile_push"),
+    path("push/ai", push_ai.suggest, name="mobile_push_ai"),
     path("push-log", v.push_log, name="mobile_push_log"),
 
     # Reminders (device-fired)
