@@ -77,6 +77,18 @@
                         {% for e in form.username.errors %}<span class="error">{% icon "circle-alert" "icon-sm" %}{{ e }}</span>{% endfor %}
                         <span class="help">{{ form.username.help_text }}</span>
                     </div>
+                    <div class="field{% if form.date_of_birth.errors %} invalid{% endif %}">
+                        <label class="label" for="{{ form.date_of_birth.id_for_label }}">Date of birth <span class="opt">optional</span></label>
+                        {{ form.date_of_birth }}
+                        {% for e in form.date_of_birth.errors %}<span class="error">{% icon "circle-alert" "icon-sm" %}{{ e }}</span>{% endfor %}
+                        <span class="help">{{ form.date_of_birth.help_text }}</span>
+                    </div>
+                    <div class="field{% if form.gender.errors %} invalid{% endif %}">
+                        <label class="label" for="{{ form.gender.id_for_label }}">Gender <span class="opt">optional</span></label>
+                        {{ form.gender }}
+                        {% for e in form.gender.errors %}<span class="error">{% icon "circle-alert" "icon-sm" %}{{ e }}</span>{% endfor %}
+                        <span class="help">{{ form.gender.help_text }}</span>
+                    </div>
                     <div class="field span-2{% if form.new_password.errors %} invalid{% endif %}">
                         <label class="label" for="{{ form.new_password.id_for_label }}">{% if is_edit %}Reset password <span class="opt">optional</span>{% else %}Password{% endif %}</label>
                         <div class="input-group">

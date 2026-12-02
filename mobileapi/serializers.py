@@ -23,6 +23,9 @@ def account_dict(account):
         "cloudinary": account.cloudinary_access,
         # A support agent: their native Chat opens the inbox of everyone's chats, not their own thread.
         "chat_agent": bool(account.admin_chat_mode),
+        # About the person (Pesu's 18+ check, Cycle): "YYYY-MM-DD" or null; "female" / "male" / "other" or "".
+        "date_of_birth": account.date_of_birth.isoformat() if account.date_of_birth else None,
+        "gender": account.gender or "",
     }
 
 

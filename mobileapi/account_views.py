@@ -4,7 +4,7 @@ hello") and the Partners page. Same conventions as views.py: function views, JSO
 hand-rolled Bearer auth, csrf-exempt.
 """
 import secrets
-from datetime import timedelta
+from datetime import date, timedelta
 
 from django.db import IntegrityError, transaction
 from django.http import JsonResponse
@@ -16,12 +16,14 @@ from . import notifications_api, site_tokens
 from .auth import _extract_bearer, app_token_required, json_body
 from .identity import normalize_email, normalize_phone, normalize_username
 from .models import (
+    GENDER_CHOICES,
     PARTNER_LOCK_MINUTES,
     PARTNER_MAX_ATTEMPTS,
     AppAccount,
     AppAuthToken,
     AppConfig,
     AppDevice,
+    age_on,
     PartnerConnection,
 )
 from .serializers import account_dict
@@ -149,6 +151,43 @@ def profile_update(request):
             account.save()
         except IntegrityError:
             return _bad("That email, phone or username is already in use", status=409)
+    return JsonResponse({"success": True, "user": account_dict(account)})
+
+
+@csrf_exempt
+@require_http_methods(["POST"])
+@app_token_required
+def about_update(request):
+    """About the person: {date_of_birth?: "YYYY-MM-DD", gender?: "female" | "male" | "other"}. Asked by the app the
+    first time Pesu or Cycle opens. The date of birth is set once (Pesu's 18+ check depends on it) — only an admin
+    can change it after that; gender can be changed. Returns the updated user."""
+    data = json_body(request)
+    if data is None:
+        return _bad("Invalid JSON")
+    account = request.account
+    fields = []
+    if data.get("date_of_birth"):
+        try:
+            born = date.fromisoformat(str(data["date_of_birth"]))
+        except ValueError:
+            return _bad("Enter a valid date of birth")
+        today = timezone.localdate()
+        if born > today or age_on(born, today) > 120:
+            return _bad("Enter a valid date of birth")
+        if account.date_of_birth and account.date_of_birth != born:
+            return _bad("Your date of birth is already saved. Ask support to change it.", status=409)
+        if not account.date_of_birth:
+            account.date_of_birth = born
+            fields.append("date_of_birth")
+    if "gender" in data:
+        gender = str(data.get("gender") or "")
+        if gender not in dict(GENDER_CHOICES):
+            return _bad("Choose female, male or other")
+        if gender != account.gender:
+            account.gender = gender
+            fields.append("gender")
+    if fields:
+        account.save(update_fields=fields)
     return JsonResponse({"success": True, "user": account_dict(account)})
 
 

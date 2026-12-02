@@ -38,6 +38,14 @@ CLOUDINARY_ACCESS_CHOICES = [
 ]
 
 
+GENDER_CHOICES = [("female", "Female"), ("male", "Male"), ("other", "Other")]
+
+
+def age_on(born, day):
+    """Whole years from [born] to [day]."""
+    return day.year - born.year - ((day.month, day.day) < (born.month, born.day))
+
+
 class AppAccount(models.Model):
     """A mobile app user. Separate from Django `User` (which is admin-only).
 
@@ -51,6 +59,10 @@ class AppAccount(models.Model):
     email = models.EmailField(unique=True, null=True, blank=True)
     phone = models.CharField(max_length=16, unique=True, null=True, blank=True)
     username = models.CharField(max_length=30, unique=True, null=True, blank=True)
+    # About the person (user, 2 Dec 2026): asked when they first open Pesu (18+ check) or Cycle (whose diary).
+    # The app sets the date of birth once; an admin can correct it here. Signed out, the phone keeps its own.
+    date_of_birth = models.DateField(null=True, blank=True)
+    gender = models.CharField(max_length=6, blank=True, default="", choices=GENDER_CHOICES)
     # How the account came to exist (drives the Accounts filter and a few partner rules).
     source = models.CharField(max_length=10, choices=ACCOUNT_SOURCE_CHOICES, default="admin")
     password = models.CharField(max_length=128)  # PBKDF2 hash, never plaintext

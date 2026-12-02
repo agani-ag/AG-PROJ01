@@ -3,7 +3,7 @@ reports and bans, uploads, merging an anonymous ID into an account, deleting, ti
 Made-up Cloudinary settings; no push or upload leaves the machine.
 Run: python manage.py test mobileapi.tests_pesu"""
 import json
-from datetime import timedelta
+from datetime import date, timedelta
 from unittest import mock
 
 from django.contrib.auth import get_user_model
@@ -15,6 +15,14 @@ from . import pesu
 from .models import (AppAccount, AppAuthToken, AppConfig, AppDevice, PesuBlock, PesuChat, PesuMessage, PesuReport,
                      PesuUser)
 from .tests_cloud_api import CLOUD, cloudinary_result
+
+
+def years_ago(n, days=0):
+    t = timezone.localdate()
+    return (date(t.year - n, t.month, 28 if (t.month, t.day) == (2, 29) else t.day) - timedelta(days=days)).isoformat()
+
+
+ADULT = {"terms": True, "date_of_birth": "1990-05-01"}
 
 
 @override_settings(**CLOUD)
@@ -37,14 +45,14 @@ class PesuCase(TestCase):
     def anon(self, name="Anon"):
         """A signed-out phone that set up Pesu: (headers, user, device)."""
         dev = self.phone()
-        r = self.call("post", "pesu/start", {"adult": True, "name": name, "device_id": dev.device_id,
+        r = self.call("post", "pesu/start", {**ADULT, "name": name, "device_id": dev.device_id,
                                             "device_secret": dev.device_secret})
         self.assertEqual(r.status_code, 200, r.content)
         key = r.json()["key"]
         return {"HTTP_X_PESU_KEY": key}, PesuUser.objects.get(code=r.json()["me"]["code"]), dev
 
-    def account(self, name, phone=None):
-        a = AppAccount.objects.create(name=name, email=f"{name.lower()}@example.org", phone=phone)
+    def account(self, name, phone=None, born=date(1990, 5, 1)):
+        a = AppAccount.objects.create(name=name, email=f"{name.lower()}@example.org", phone=phone, date_of_birth=born)
         return a, {"HTTP_AUTHORIZATION": f"Bearer {AppAuthToken.issue(a).key}"}
 
     def signed_in(self, name, phone=None):
@@ -52,7 +60,7 @@ class PesuCase(TestCase):
         dev = self.phone()
         dev.account = a
         dev.save()
-        r = self.call("post", "pesu/start", {"adult": True, "name": name}, h)
+        r = self.call("post", "pesu/start", {"terms": True, "name": name}, h)
         self.assertEqual(r.status_code, 200, r.content)
         self.assertIsNone(r.json()["key"])
         return h, PesuUser.objects.get(account=a), a
@@ -68,14 +76,29 @@ class PesuCase(TestCase):
 
 
 class IdentityTests(PesuCase):
-    def test_signed_out_needs_18_plus_and_a_registered_phone(self):
+    def test_signed_out_needs_a_date_of_birth_18_plus_the_rules_and_a_registered_phone(self):
         dev = self.phone()
-        self.assertEqual(self.call("post", "pesu/start", {"device_id": dev.device_id,
-                                                          "device_secret": dev.device_secret}).status_code, 400)
-        self.assertEqual(self.call("post", "pesu/start", {"adult": True}).status_code, 400)
-        self.assertEqual(self.call("post", "pesu/start", {"adult": True, "device_id": dev.device_id,
+        phone = {"device_id": dev.device_id, "device_secret": dev.device_secret}
+        no_dob = self.call("post", "pesu/start", {"terms": True, **phone})
+        self.assertEqual((no_dob.status_code, no_dob.json().get("dob")), (400, True))
+        young = self.call("post", "pesu/start", {"terms": True, "date_of_birth": years_ago(17), **phone})
+        self.assertEqual((young.status_code, young.json().get("under_age")), (403, True))
+        self.assertEqual(self.call("post", "pesu/start", {"date_of_birth": years_ago(30), **phone}).status_code, 400)  # rules
+        self.assertEqual(self.call("post", "pesu/start", {**ADULT}).status_code, 400)                                 # no phone
+        self.assertEqual(self.call("post", "pesu/start", {**ADULT, "device_id": dev.device_id,
                                                           "device_secret": "wrong"}).status_code, 400)
-        self.assertFalse(PesuUser.objects.exists())
+        self.assertEqual(self.call("post", "pesu/start", {**ADULT, **phone}).status_code, 200)
+        self.assertEqual(PesuUser.objects.count(), 1)
+
+    def test_signed_in_uses_the_accounts_date_of_birth(self):
+        _, young = self.account("Teen", born=date.fromisoformat(years_ago(16)))
+        r = self.call("post", "pesu/start", {"terms": True, "date_of_birth": years_ago(30)}, young)  # can't override it
+        self.assertEqual(r.status_code, 403)
+        account, none_yet = self.account("Nila", born=None)
+        self.assertEqual(self.call("post", "pesu/start", {"terms": True}, none_yet).json().get("dob"), True)
+        self.assertEqual(self.call("post", "pesu/start", {"terms": True, "date_of_birth": "1995-03-04"}, none_yet).status_code, 200)
+        account.refresh_from_db()
+        self.assertEqual(account.date_of_birth, date(1995, 3, 4))  # saved to the account
 
     def test_the_key_proves_who_you_are_and_only_its_hash_is_kept(self):
         h, user, dev = self.anon("Kavi")
@@ -95,14 +118,14 @@ class IdentityTests(PesuCase):
 
     def test_signed_in_is_one_id_on_every_phone(self):
         h, user, account = self.signed_in("Asha")
-        again = self.call("post", "pesu/start", {"adult": True}, h).json()
+        again = self.call("post", "pesu/start", {"terms": True}, h).json()
         self.assertEqual(again["me"]["code"], user.code)
         self.assertTrue(again["me"]["account"])
         self.assertEqual(PesuUser.objects.count(), 1)
 
     def test_a_few_new_ids_per_phone_a_day(self):
         dev = self.phone()
-        body = {"adult": True, "device_id": dev.device_id, "device_secret": dev.device_secret}
+        body = {**ADULT, "device_id": dev.device_id, "device_secret": dev.device_secret}
         for _ in range(pesu.NEW_IDS_PER_PHONE_PER_DAY):
             self.assertEqual(self.call("post", "pesu/start", body).status_code, 200)
         self.assertEqual(self.call("post", "pesu/start", body).status_code, 429)
@@ -309,7 +332,7 @@ class BlockReportTests(PesuCase):
         self.assertEqual(r.status_code, 403)
         self.assertTrue(r.json()["banned"])
         self.assertTrue(self.call("get", "pesu/me", headers=ha).json()["me"]["banned"])
-        again = self.call("post", "pesu/start", {"adult": True, "device_id": deva.device_id,
+        again = self.call("post", "pesu/start", {**ADULT, "device_id": deva.device_id,
                                                   "device_secret": deva.device_secret})
         self.assertEqual(again.status_code, 403)  # no fresh ID on the same phone
         self.client.force_login(admin)

@@ -35,7 +35,9 @@ class AppAccountForm(forms.ModelForm):
 
     class Meta:
         model = AppAccount
-        fields = ["name", "email", "phone", "username", "is_active", "admin_chat_mode", "cloudinary_access"]
+        fields = ["name", "email", "phone", "username", "date_of_birth", "gender", "is_active", "admin_chat_mode",
+                  "cloudinary_access"]
+        widgets = {"date_of_birth": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d")}
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -45,6 +47,8 @@ class AppAccountForm(forms.ModelForm):
         self.fields["email"].required = not self.instance.pk
         self.fields["phone"].help_text = "Indian mobile number, e.g. 98765 43210 (optional)."
         self.fields["username"].help_text = "Optional. 3–30 letters, numbers, dots or underscores."
+        self.fields["date_of_birth"].help_text = "Set by the person in the app (Pesu is 18+). Change it only to correct a mistake."
+        self.fields["gender"].help_text = "Cycle: male = a diary for someone they care for."
         self.partner_user = self.instance.is_partner_user()
         self.fields["general_links_on"].initial = self.instance.gets_general_links()
         if self.partner_user:

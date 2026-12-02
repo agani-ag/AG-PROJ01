@@ -28,7 +28,7 @@ import logging
 import re
 import secrets
 import time
-from datetime import timedelta
+from datetime import date, timedelta
 from functools import wraps
 
 import requests
@@ -45,10 +45,11 @@ from . import cloud_api, fcm
 from .auth import _extract_bearer, json_body
 from .identity import normalize_email, normalize_phone
 from .models import (AppAccount, AppAuthToken, AppConfig, AppDevice, PesuBlock, PesuChat, PesuMessage,
-                     PesuReport, PesuUser)
+                     PesuReport, PesuUser, age_on)
 
 logger = logging.getLogger(__name__)
 
+ADULT = 18
 PAGE = 50
 MAX_TEXT = 4000
 MAX_NAME = 40
@@ -328,11 +329,27 @@ def me(request):
 @require_http_methods(["POST"])
 @pesu_api(need_user=False, allow_banned=True)
 def start(request):
-    """Make this phone's Pesu ID: {adult: true, name?, device_id, device_secret}. Signed in → the account's ID
+    """Make this phone's Pesu ID: {terms: true, date_of_birth?, name?, device_id, device_secret}. 18+ only (the
+    account's date of birth when signed in; else the one sent, which isn't kept). Signed in → the account's ID
     (made once, then the same everywhere); signed out → a new anonymous ID and its secret key (shown once)."""
     body = json_body(request) or {}
-    if body.get("adult") is not True:
-        return _no("Pesu is only for people aged 18 or over who agree to its rules.", 400)
+    # 18+ from the date of birth (user, 2 Dec 2026): the account's when signed in (saved there by the app first),
+    # else the one the phone sends — kept on the phone only, never stored here.
+    account = request.pesu_account
+    born = account.date_of_birth if account is not None else None
+    if born is None:
+        try:
+            born = date.fromisoformat(str(body.get("date_of_birth") or ""))
+        except ValueError:
+            return _no("Add your date of birth first.", 400, dob=True)
+        if born > timezone.localdate():
+            return _no("Add your date of birth first.", 400, dob=True)
+        if account is not None:  # signed in without one yet: it's the account's from now on
+            AppAccount.objects.filter(pk=account.pk, date_of_birth__isnull=True).update(date_of_birth=born)
+    if age_on(born, timezone.localdate()) < ADULT:
+        return _no("Pesu is only for people aged 18 or over.", 403, under_age=True)
+    if body.get("terms") is not True:
+        return _no("Please agree to the Pesu rules.", 400)
     device = None
     device_id, device_secret = str(body.get("device_id") or ""), str(body.get("device_secret") or "")
     if device_id:
@@ -342,7 +359,6 @@ def start(request):
     if device is not None and PesuUser.objects.filter(device=device, banned_at__isnull=False).exists():
         return _no("Pesu isn't available on this phone.", 403, banned=True)
     name = str(body.get("name") or "").strip()[:MAX_NAME]
-    account = request.pesu_account
     if account is not None:
         user = request.pesu
         if user is None:

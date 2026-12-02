@@ -18,6 +18,7 @@ urlpatterns = [
     path("auth/logout", views.logout, name="app_logout"),
     path("auth/signup", account_views.signup, name="app_signup"),
     path("account/profile", account_views.profile_update, name="app_profile_update"),
+    path("account/about", account_views.about_update, name="app_about_update"),  # date of birth, gender
     path("account/username-check", account_views.username_check, name="app_username_check"),
     path("account/partners", account_views.partners, name="app_partners"),
     path("account/partners/<int:connection_id>/enable", account_views.partner_enable, name="app_partner_enable"),
