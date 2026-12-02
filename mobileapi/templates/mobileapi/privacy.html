@@ -177,6 +177,25 @@
                    in Tools — Forest, Breaks, Decide, Split bill, Sensors, Music, Videos — stays on your
                    phone, apart from the test data the Sensors Network test exchanges with its test server
                    (see <a href="#sharing-and-third-parties">Sharing and third parties</a>).</p>
+                <p class="block"><strong>Cycle (health information you enter).</strong> Cycle in Wellbeing keeps the
+                   days you log — flow, symptoms and short notes — and anything you keep count of (for example
+                   pads). It stays on your phone; it reaches our servers only if you're signed in with Wellbeing
+                   sync on, so it appears on your other signed-in phones. It is used only for that, and to
+                   work out predictions on your phone. <strong>Administrators see only how many days are
+                   logged, never what they say</strong>, and it is never used for advertising or shared.
+                   Turn its sync off in <strong>Settings → Sync</strong>, or delete days in Cycle.</p>
+                <p class="block"><strong>Chat with support.</strong> Messages you send to the SyncUp team, and any
+                   picture you attach, are stored on our servers (pictures with <strong>Cloudinary</strong>) so
+                   support can answer you. Only SyncUp's support staff can read them.</p>
+                <p class="block"><strong>Pesu (chat with other people, 18+).</strong> If you use Pesu you get an
+                   anonymous Pesu ID; you can add a name to show. Signed in, your ID is tied to your account, and
+                   people who know your email or phone number can send you a request (you can turn that off).
+                   Your messages, photos, videos and voice notes are stored on our servers (media with
+                   <strong>Cloudinary</strong>) so they reach the people you chat with, and are deleted after 180
+                   days. <strong>SyncUp staff can read a chat only when someone reports it</strong> — the report
+                   keeps a copy of its latest messages to review. We also keep who you blocked and reports you
+                   made. Pushes about new messages carry no message text. See the
+                   <a href="{% url 'pesu_terms' %}">Pesu rules</a>.</p>
 
                 <p class="block"><strong>Device information (automatic, for every install).</strong> A per-installation
                    identifier, a Firebase Cloud Messaging (FCM) push token, the app version, Android version,
@@ -201,7 +220,8 @@
                    enable it with the password it gave you, and you can turn it off at any time.</p>
                 <p class="block"><strong>Camera, microphone, location and physical activity (only when a feature needs
                    them).</strong> Android asks you before any of these is used, and you can say no.
-                   <strong>None of them is sent to or stored on our servers.</strong></p>
+                   <strong>None of them is sent to or stored on our servers</strong>, apart from a Pesu voice
+                   note you record and send.</p>
                 <ul class="list">
                     <li><strong>Camera:</strong> the Sensors tools that look through the camera (for
                         example Magnifier and Colour picker). The picture is used on your phone while the
@@ -209,7 +229,8 @@
                     <li><strong>Microphone:</strong> Walkie Talkie (in a channel or a SyncUp Group) sends
                         your voice only while you talk, straight to the nearby phones you chose — never to
                         our servers, and it is not recorded. The Sensors sound meter measures loudness on
-                        your phone.</li>
+                        your phone. In Pesu, a voice note is recorded only while you record it, and is sent as a
+                        message only when you send it.</li>
                     <li><strong>Location:</strong> the Sensors tools that need GPS (speed, height, GPS
                         status) and, on older Android versions, finding nearby phones for SyncUp Share and
                         SyncUp Group. Used on your phone only.</li>
@@ -275,11 +296,6 @@
                         shortcuts) receive a random code for you, different for each website, so that website
                         can send you notifications through SyncUp. It does not include your name, email or
                         phone number.</li>
-                    <li><strong>SyncHub</strong>, our own website of tools that opens inside SyncUp, gets a copy
-                        of your SyncUp account so the same account works there: your name, email, phone number,
-                        your password in scrambled (hashed) form, and SyncHub's random code for you. Partner
-                        users are left out unless their administrator turns General links on for them. It only
-                        goes from SyncUp to SyncHub, never back.</li>
                     <li><strong>Web content you open in the app</strong> may be operated by us or third
                         parties; any camera/microphone/location/file access you grant goes to the page you
                         opened, under that page's own terms.</li>
@@ -327,6 +343,11 @@
                         your links, reminders, support chat, partner connections, page tokens and the
                         notifications sent to you. You are signed out on every device. Data already on your
                         phones stays there until you clear it or uninstall the app.</li>
+                    <li><strong>Pesu:</strong> messages and their photos, videos and voice notes are deleted
+                        after 180 days; a chat deleted by both people goes at once. <strong>Settings in Pesu →
+                        Delete my Pesu ID</strong> deletes your ID with every chat you're in. An anonymous ID nobody
+                        uses for 180 days is deleted. A reported chat's copy is kept until it has been reviewed
+                        (and longer only where the law requires it). Deleting your account deletes your Pesu ID.</li>
                     <li><strong>Cloud files</strong> are kept until you delete them; a file you delete in Cloud is
                         removed from Cloudinary straight away. When your account is deleted, its Cloud files are
                         listed for deletion at once and removed from Cloudinary by an administrator.</li>
@@ -343,7 +364,8 @@
             <section id="children">
                 <h2><span class="num">7.</span> Children</h2>
                 <p>SyncUp is intended for business use and is not directed to children under 13 (or the
-                   minimum age in your jurisdiction).</p>
+                   minimum age in your jurisdiction). Pesu, our chat with other people, is only for people aged
+                   18 or over. Read our <a href="{% url 'child_safety' %}">Child Safety Standards</a>.</p>
             </section>
 
             <section id="permissions-summary">
@@ -351,8 +373,8 @@
                 <ul class="defs">
                     <li><strong>Camera</strong><span class="sr-only"> — </span><span class="def">the Sensors tools that use the camera, and in-app pages
                         that ask. Never sent to us.</span></li>
-                    <li><strong>Microphone</strong><span class="sr-only"> — </span><span class="def">Walkie Talkie (to the nearby phones you chose) and the
-                        Sensors sound meter, and in-app pages that ask. Never sent to us or recorded.</span></li>
+                    <li><strong>Microphone</strong><span class="sr-only"> — </span><span class="def">Walkie Talkie (to the nearby phones you chose), the
+                        Sensors sound meter, Pesu voice notes (sent only when you send one), and in-app pages that ask.</span></li>
                     <li><strong>Location</strong><span class="sr-only"> — </span><span class="def">the Sensors GPS tools, finding nearby phones on older
                         Android versions, and in-app pages that ask. Used on your phone; not collected by
                         us.</span></li>

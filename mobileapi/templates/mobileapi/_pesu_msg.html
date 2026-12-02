@@ -1,0 +1,9 @@
+<div class="pesu-msg {% if m.from_reported %}them{% else %}other{% endif %}">
+    <small>{% if m.from_reported %}Reported person{% else %}Reporter{% endif %} · {{ m.at|date:"j M Y, H:i" }}</small>
+    {% if m.text %}{{ m.text|linebreaksbr }}{% endif %}
+    {% if m.url %}
+        {% if m.kind == "image" %}<a href="{{ m.url }}" target="_blank" rel="noopener"><img src="{{ m.url }}" alt="Picture" loading="lazy"></a>
+        {% elif m.kind == "video" %}<video src="{{ m.url }}" controls preload="metadata"></video>
+        {% else %}<audio src="{{ m.url }}" controls preload="metadata"></audio>{% endif %}
+    {% endif %}
+</div>

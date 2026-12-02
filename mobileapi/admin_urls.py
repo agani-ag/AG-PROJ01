@@ -7,6 +7,7 @@ from . import admin_shortcuts as sc
 from . import admin_views as v
 from . import cloud_api
 from . import push_ai
+from . import pesu_admin
 from . import channels_admin as channels
 
 urlpatterns = [
@@ -34,7 +35,6 @@ urlpatterns = [
     # General links (shown to all users)
     path("general-links", v.general_links, name="mobile_general_links"),
     path("general-links/add", v.general_link_add, name="mobile_general_link_add"),
-    path("general-links/key", v.general_links_key, name="mobile_general_links_key"),
     path("general-links/<int:link_id>/edit", v.general_link_edit, name="mobile_general_link_edit"),
     path("site-tokens/reset", v.site_tokens_reset, name="mobile_site_tokens_reset"),
 
@@ -128,5 +128,12 @@ urlpatterns = [
     path("chats/counts.json", v.chat_counts_json, name="mobile_chat_counts"),
     path("chats/<int:account_id>/typing", v.chat_typing_admin, name="mobile_chat_typing"),
     path("chats/<int:account_id>/clear", v.chat_clear_json, name="mobile_chat_clear"),
+    path("chats/<int:account_id>/image", v.chat_image_sign, name="mobile_chat_image"),
     path("chats/<int:account_id>", v.chat_detail, name="mobile_chat_detail"),
+
+    # Pesu (anonymous chat): the switch, counts and reports — only reported chats can be read
+    path("pesu", pesu_admin.home, name="mobile_pesu"),
+    path("pesu/save", pesu_admin.save, name="mobile_pesu_save"),
+    path("pesu/reports/<int:report_id>", pesu_admin.report_detail, name="mobile_pesu_report"),
+    path("pesu/reports/<int:report_id>/action", pesu_admin.report_action, name="mobile_pesu_report_action"),
 ]

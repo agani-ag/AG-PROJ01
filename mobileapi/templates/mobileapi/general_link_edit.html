@@ -14,14 +14,6 @@
 
 <form method="POST" class="stack">
     {% csrf_token %}
-    {% if link.external_id %}
-    <div class="card"><div class="card-body row gap-sm" style="flex-wrap:nowrap;align-items:flex-start">
-        {% icon "plug" %}
-        <div><b>From SyncHub</b> <span class="muted small">· {{ link.external_id }}{% if link.hub_updated_at %} · updated {{ link.hub_updated_at|ago }}{% endif %}</span>
-            <div class="small muted">SyncHub adds and updates this link (name, address, icon). Switching it off here keeps it off — SyncHub can't turn it back on.{% if link.hub_hidden %} SyncHub has hidden it right now.{% endif %}</div></div>
-    </div></div>
-    {% endif %}
-
     <div class="card">
         <div class="card-head">{% icon "globe" %}<h2>Link</h2></div>
         <div class="card-body form">
@@ -52,7 +44,7 @@
         <div class="card-head">{% icon "sliders-horizontal" %}<h2>Options</h2></div>
         <div class="card-body" style="padding-block:4px">
             <div class="switch-row">
-                <div class="text"><b>Active</b><span class="help">{% if link.external_id %}Off = hidden for everyone, and it stays off whatever SyncHub sends.{% else %}Inactive links are hidden for everyone.{% endif %}</span></div>
+                <div class="text"><b>Active</b><span class="help">Inactive links are hidden for everyone.</span></div>
                 <label class="switch">{{ form.is_active }}<span class="track"></span><span class="sr-only">Active</span></label>
             </div>
             {% include "mobileapi/_token_switch.html" with who="each user's (or, signed out, each phone's) own" %}

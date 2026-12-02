@@ -34,8 +34,9 @@
         {% for m in msgs %}
         <div class="msg-row {% if m.sender == 'admin' %}admin{% else %}user{% endif %}">
             <div class="bubble">
-                <div class="body">{{ m.body }}</div>
-                <div class="meta">{{ m.sender|title }} · {{ m.created_at|date:"d M, g:i A" }}</div>
+                {% if m.image_url %}<a href="{{ m.image_url }}" target="_blank" rel="noopener"><img src="{{ m.image_url }}" alt="Photo" loading="lazy" style="display:block;max-width:240px;max-height:320px;border-radius:12px"></a>{% endif %}
+                {% if m.body %}<div class="body">{{ m.body }}</div>{% endif %}
+                <div class="meta">{{ m.sender|title }}{% if m.author %} ({{ m.author.name }}){% endif %} · {{ m.created_at|date:"d M, g:i A" }}</div>
             </div>
         </div>
         {% empty %}

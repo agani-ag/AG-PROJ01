@@ -5,7 +5,6 @@ Function-based views + templates styled by static/css/app.css, matching the exis
 Mounted at /mobile/ (see admin_urls.py). Separate from the JSON API (/app/v1/).
 """
 import json
-import secrets
 from datetime import datetime, timezone as dt_timezone
 from datetime import timedelta
 
@@ -32,8 +31,9 @@ from . import telegram as tg
 from . import telegram_backup
 from . import telegram_chats as tg_chats
 from .forms import AppAccountForm, AppConfigForm, AppLinkForm, GeneralLinkForm, PushForm, ReminderForm
-from . import hub_people
 from . import push_ai
+from . import chat_api
+from .auth import json_body
 from .chat_views import chat_people as _chat_people, chat_people_payload, clear_chat
 from .cloud_api import usage_text as cloud_usage_text
 from . import partner_api
@@ -327,26 +327,7 @@ def link_delete(request, link_id):
 @superuser_required
 def general_links(request):
     links = AppLink.objects.filter(account__isnull=True).order_by("title")
-    cfg = AppConfig.load()
-    return render(request, "mobileapi/general_links.html", {
-        "links": links, "links_key": cfg.links_key,
-        "hub_count": sum(1 for l in links if l.external_id),
-        "people_count": len(hub_people.copied_accounts()),
-    })
-
-
-@superuser_required
-@require_POST
-def general_links_key(request):
-    """A new SyncUp links key — the one SyncHub sends to add / update General links. The old key
-    stops at once, so paste the new one into SyncHub → Settings."""
-    cfg = AppConfig.load()
-    first = not cfg.links_key
-    cfg.links_key = secrets.token_urlsafe(32)
-    cfg.save(update_fields=["links_key"])
-    messages.success(request, "Links key made — copy it into SyncHub → Settings." if first
-                     else "New links key made. The old one no longer works — paste this one into SyncHub → Settings.")
-    return redirect("mobile_general_links")
+    return render(request, "mobileapi/general_links.html", {"links": links})
 
 
 @superuser_required
@@ -373,18 +354,12 @@ def general_link_edit(request, link_id):
     if request.method == "POST":
         form = GeneralLinkForm(request.POST, instance=link)
         if form.is_valid():
-            link = form.save(commit=False)
-            if link.external_id:
-                # From SyncHub: the Active switch is the admin's own off switch, and it wins —
-                # SyncHub can still change the link but can't turn it back on.
-                link.admin_off = not form.cleaned_data["is_active"]
-                link.is_active = not link.admin_off and not link.hub_hidden
-            link.save()
+            form.save()
             messages.success(request, "General link saved.")
             return redirect("mobile_general_links")
         messages.error(request, form.errors.as_text())
     else:
-        form = GeneralLinkForm(instance=link, initial={"is_active": not link.admin_off} if link.external_id else None)
+        form = GeneralLinkForm(instance=link)
     return render(request, "mobileapi/general_link_edit.html", {
         "form": form, "link": link, "is_edit": True, "all_urls": _distinct_link_urls(),
         "token_site": token_site_info(link.url),
@@ -1332,7 +1307,7 @@ def chat_list_json(request):
             "name": a.name,
             "email": a.login_label,
             "unread": a.unread,
-            "last_body": (last.body[:90] if last else ""),
+            "last_body": ((last.body[:90] or ("📷 Photo" if last.image_url else "")) if last else ""),
             "last_sender": (last.sender if last else ""),
             "last_at_ms": int(a.last_message_at.timestamp() * 1000) if a.last_message_at else 0,
             **presence[a.id],
@@ -1370,7 +1345,7 @@ def chat_thread_json(request, account_id):
     since = request.GET.get("since")
     if since and since.isdigit():
         qs = qs.filter(id__gt=int(since))
-    rows = [chat_message_dict(m) for m in qs]
+    rows = [chat_message_dict(m, with_author=True) for m in qs.select_related("author")]
     AppChatMessage.objects.filter(account=account, sender="user", read_by_admin=False).update(read_by_admin=True)
     # The admin is viewing this thread → stamp presence (shows the user an "admin active" dot).
     AppAccount.objects.filter(pk=account.pk).update(admin_last_seen_at=timezone.now())
@@ -1388,6 +1363,7 @@ def chat_thread_json(request, account_id):
         "messages": rows,
         "read_upto_id": read_upto,
         "user_typing": account.is_typing(),
+        "images": chat_api.images_ready(),  # the 📎 button shows only when pictures can be sent
     })
 
 
@@ -1402,19 +1378,30 @@ def chat_clear_json(request, account_id):
 @superuser_required
 @require_POST
 def chat_reply_json(request, account_id):
-    """AJAX reply: create an admin message, push FCM, return the new message."""
+    """AJAX reply: create an admin message (text, a picture or both), push FCM, return the new message.
+    A picture is Cloudinary's answer to the upload chat_image_sign signed; it's checked before it's kept."""
     account = get_object_or_404(AppAccount, id=account_id)
-    try:
-        body = (json.loads(request.body or b"{}").get("body") or "").strip()
-    except (ValueError, TypeError):
-        body = ""
-    if not body:
+    payload = json_body(request) or {}
+    body = str(payload.get("body") or "").strip()[:4000]
+    picture = None
+    if payload.get("image") is not None:
+        picture = chat_api.image_fields(payload.get("image"), account.id)
+        if picture is None:
+            return JsonResponse({"error": "That picture didn't upload properly. Please try again."}, status=400)
+    if not body and not picture:
         return JsonResponse({"error": "empty"}, status=400)
     msg = AppChatMessage.objects.create(
-        account=account, sender="admin", body=body[:4000], read_by_admin=True, read_by_user=False,
+        account=account, sender="admin", body=body, read_by_admin=True, read_by_user=False, **(picture or {}),
     )
-    _notify_chat_reply(account, body)
-    return JsonResponse({"ok": True, "message": chat_message_dict(msg)})
+    _notify_chat_reply(account, body or "📷 Photo")
+    return JsonResponse({"ok": True, "message": chat_message_dict(msg, with_author=True)})
+
+
+@superuser_required
+@require_POST
+def chat_image_sign(request, account_id):
+    """The console's 📎: a signed Cloudinary upload for one picture into this person's chat folder."""
+    return chat_api.sign_image(get_object_or_404(AppAccount, id=account_id).id)
 
 
 @superuser_required

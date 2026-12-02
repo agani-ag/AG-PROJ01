@@ -555,13 +555,6 @@ class AppLink(models.Model):
     # The picked icon's colour (blank = blue). Ignored for Auto (the website's own icon).
     color = models.CharField(max_length=12, blank=True, default="", choices=APP_ICON_COLOR_CHOICES)
     is_active = models.BooleanField(default=True)
-    # General links added by SyncHub through /app/v1/hub/links (their external_id is SyncHub's ref):
-    # SyncHub can hide one (hub_hidden); the admin switching one off (admin_off) always wins —
-    # SyncHub can still change its name / address / icon, but can't turn it back on.
-    # is_active = not hub_hidden and not admin_off for these.
-    hub_hidden = models.BooleanField(default=False)
-    admin_off = models.BooleanField(default=False)
-    hub_updated_at = models.DateTimeField(null=True, blank=True)
     # A partner's own key for this link (their system's id). Unique per account, so a partner can
     # replace-by-key: upserting a user's link with the same key updates it instead of duplicating.
     external_id = models.CharField(max_length=128, null=True, blank=True)
@@ -583,11 +576,6 @@ class AppLink(models.Model):
     ua_append = models.CharField(
         max_length=100, blank=True, default="", validators=[validate_ua_append],
         help_text="Append to the app's User-Agent for a tab that opens this link (not a secret). Blank = off.",
-    )
-    # Unused since 23 Oct 2026: "Sign in with SyncUp" was removed. Kept because server migrations
-    # only ever add.
-    allow_sso = models.BooleanField(
-        default=False, help_text="Let this website sign people in with their SyncUp account.",
     )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -772,10 +760,6 @@ class AppConfig(models.Model):
     cleanup_log_days = models.PositiveIntegerField(
         default=30, help_text="Delete push/notification logs older than this many days (0 = keep all).",
     )
-    # The key SyncHub sends to add / update General links (POST /app/v1/hub/links). Blank = closed.
-    links_key = models.CharField(max_length=64, blank=True, default="")
-    # Unused since 23 Oct 2026 ("Sign in with SyncUp" was removed); kept because migrations only add.
-    sso_key = models.CharField(max_length=64, blank=True, default="")
     # Page tokens from before per-site tokens (one signed token per account, or per link for app v6)
     # still push until this day. Set automatically to 60 days after the first request on the new
     # code, i.e. the release; see site_tokens.legacy_tokens_allowed().
@@ -809,6 +793,11 @@ class AppConfig(models.Model):
     # getUpdates is a queue: each call confirms everything before this id, so the next scan only
     # returns what's new. Telegram drops unconfirmed updates after ~24h, hence the cron scan.
     telegram_updates_offset = models.BigIntegerField(default=0)
+
+    # ---- Pesu (anonymous chat in the app's Nearby section, 2 Dec 2026) — see mobileapi/pesu.py ----
+    pesu_enabled = models.BooleanField(
+        default=True, help_text="Master on/off for Pesu. Off: the app hides it and its API refuses.",
+    )
 
     # ---- Live radio (AudioSync broadcasters register their public stream URL here; the ingest
     # endpoint is open — see mobileapi/radio.py) ----
@@ -1211,10 +1200,19 @@ class AppChatMessage(models.Model):
         AppAccount, on_delete=models.CASCADE, related_name="chat_messages",
     )
     sender = models.CharField(max_length=10, choices=CHAT_SENDER_CHOICES)
-    body = models.TextField()
+    body = models.TextField()  # may be "" when the message is just a picture
     created_at = models.DateTimeField(auto_now_add=True)
     read_by_user = models.BooleanField(default=False)
     read_by_admin = models.BooleanField(default=False)
+    # A picture with the message (user, 2 Dec 2026). Uploaded straight to Cloudinary (<base>/chat/<account id>) from
+    # the phone or the console with a server-signed upload; Cloudinary's answer is signature-checked before it's
+    # stored here. Blank = text only. See chat_api.py.
+    image_url = models.URLField(max_length=1000, blank=True, default="")
+    image_public_id = models.CharField(max_length=255, blank=True, default="")
+    image_width = models.PositiveIntegerField(null=True, blank=True)
+    image_height = models.PositiveIntegerField(null=True, blank=True)
+    # The support agent who wrote an admin-side message (blank = the admin console, or the user's own message).
+    author = models.ForeignKey(AppAccount, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
 
     class Meta:
         ordering = ["created_at"]
@@ -1373,46 +1371,6 @@ class AppNotificationRead(models.Model):
         return f"#{self.log_id} read"
 
 
-# =============== Sign in with SyncUp (SyncHub's tools) ===============
-# Unused since 23 Oct 2026: "Sign in with SyncUp" was removed. The two tables stay because server
-# migrations only ever add; nothing reads or writes them any more.
-class AppSsoIdentity(models.Model):
-    """One person as SyncHub knows them (sso.py): a random id that never changes, and whether they
-    said yes to "Sign in with SyncUp" — asked once for all of SyncHub. Disconnect (You → Signed-in
-    sites) withdraws the yes; the id stays, so SyncHub still knows them if they connect again."""
-    account = models.ForeignKey(AppAccount, on_delete=models.CASCADE, related_name="sso_identities")
-    client = models.CharField(max_length=32, default="synchub")
-    sub = models.CharField(max_length=64, unique=True)
-    created_at = models.DateTimeField(auto_now_add=True)
-    consented_at = models.DateTimeField(null=True, blank=True)
-    disconnected_at = models.DateTimeField(null=True, blank=True)
-    last_sign_in_at = models.DateTimeField(null=True, blank=True)
-
-    class Meta:
-        constraints = [models.UniqueConstraint(fields=["account", "client"], name="uniq_sso_identity_account_client")]
-
-    @property
-    def connected(self):
-        return self.consented_at is not None
-
-    def __str__(self):
-        return f"{self.client} · {self.account.login_label}"
-
-
-class AppSsoCode(models.Model):
-    """A one-time sign-in code: one person, one website, good for 60 seconds, used up by any check.
-    Only its hash is kept. Kept a month for the admin's counts (ok = it signed someone in)."""
-    code_hash = models.CharField(max_length=64, unique=True)
-    identity = models.ForeignKey(AppSsoIdentity, on_delete=models.CASCADE, related_name="codes")
-    host = models.CharField(max_length=255)
-    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
-    used_at = models.DateTimeField(null=True, blank=True)
-    ok = models.BooleanField(default=False)
-
-    def __str__(self):
-        return f"{self.host} · {self.created_at:%Y-%m-%d %H:%M}"
-
-
 # =============== Channels: the admin's own checked list (channel_lists.py, channels_admin.py) ===============
 class ChannelSource(models.Model):
     """A playlist link the admin read into Channels, and how the last read went."""
@@ -1552,3 +1510,125 @@ class CloudUsage(models.Model):
 
     def __str__(self):
         return f"{self.plan or 'Cloudinary'}: {self.used_bytes} of {self.total_bytes}"
+
+
+# --------------------------------------------------------------------------- #
+# Pesu — anonymous chat (user, 2 Dec 2026; SyncHub's J6 made native). See mobileapi/pesu.py.
+# --------------------------------------------------------------------------- #
+PESU_CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"  # no 0/O, 1/I/L: read aloud without mistakes
+
+
+def new_pesu_code():
+    return "".join(secrets.choice(PESU_CODE_ALPHABET) for _ in range(8))
+
+
+class PesuUser(models.Model):
+    """One person on Pesu. `code` is the anonymous ID people share (shown ABCD-EFGH). Signed out, the phone proves
+    who it is with a secret key (only its hash is kept); signed in, the person IS their account's Pesu user
+    (`account`) and the sign-in token is enough — every phone on that account has the same ID."""
+    code = models.CharField(max_length=8, unique=True, default=new_pesu_code)
+    key_hash = models.CharField(max_length=64, blank=True, default="")
+    account = models.OneToOneField(AppAccount, null=True, blank=True, on_delete=models.CASCADE, related_name="pesu")
+    # The install that made it (pushes to a signed-out phone; a ban sticks to that phone).
+    device = models.ForeignKey(AppDevice, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    name = models.CharField(max_length=40, blank=True, default="")
+    requests_first = models.BooleanField(default=False, help_text="New people must send a request first.")
+    findable = models.BooleanField(default=True, help_text="Signed-in people can find them by email or phone.")
+    adult_at = models.DateTimeField(help_text="Said they are 18 or over and agreed to the terms.")
+    created_at = models.DateTimeField(default=timezone.now)
+    last_seen = models.DateTimeField(default=timezone.now, db_index=True)
+    banned_at = models.DateTimeField(null=True, blank=True)
+    ban_reason = models.CharField(max_length=200, blank=True, default="")
+
+    def __str__(self):
+        return self.shown_code
+
+    @property
+    def shown_code(self):
+        return f"{self.code[:4]}-{self.code[4:]}"
+
+    @staticmethod
+    def hash_key(key):
+        return hashlib.sha256(key.encode()).hexdigest()
+
+
+class PesuChat(models.Model):
+    """A chat between two people. `a` started it. A "request" waits for `b` to accept (their setting, or found by
+    email / phone); "declined" stays so `a` can see it wasn't taken up. Read marks are message ids."""
+    STATES = [("request", "Request"), ("open", "Open"), ("declined", "Declined")]
+    a = models.ForeignKey(PesuUser, on_delete=models.CASCADE, related_name="+")
+    b = models.ForeignKey(PesuUser, on_delete=models.CASCADE, related_name="+")
+    state = models.CharField(max_length=10, choices=STATES, default="open")
+    via = models.CharField(max_length=6, default="id")  # "id" or "find" (email / phone)
+    created_at = models.DateTimeField(default=timezone.now)
+    last_at = models.DateTimeField(default=timezone.now, db_index=True)
+    a_read = models.BigIntegerField(default=0)
+    b_read = models.BigIntegerField(default=0)
+    a_hidden = models.BooleanField(default=False)  # taken off their list (back with the next message)
+    b_hidden = models.BooleanField(default=False)
+
+    class Meta:
+        indexes = [models.Index(fields=["a", "b"])]
+
+    def __str__(self):
+        return f"{self.a} ↔ {self.b}"
+
+    def side(self, user):
+        return "a" if self.a_id == user.id else "b"
+
+    def peer(self, user):
+        return self.b if self.a_id == user.id else self.a
+
+
+class PesuMessage(models.Model):
+    """One message: text and/or one Cloudinary upload (image, video or audio) checked to be in the sender's folder."""
+    chat = models.ForeignKey(PesuChat, on_delete=models.CASCADE, related_name="messages")
+    sender = models.ForeignKey(PesuUser, on_delete=models.CASCADE, related_name="+")
+    text = models.TextField(blank=True, default="")
+    media_kind = models.CharField(max_length=6, blank=True, default="")  # image / video / audio
+    media_url = models.CharField(max_length=1000, blank=True, default="")
+    media_public_id = models.CharField(max_length=255, blank=True, default="")
+    media_width = models.PositiveIntegerField(null=True, blank=True)
+    media_height = models.PositiveIntegerField(null=True, blank=True)
+    media_seconds = models.FloatField(null=True, blank=True)
+    created_at = models.DateTimeField(default=timezone.now, db_index=True)
+
+    def __str__(self):
+        return f"{self.sender}: {self.text[:40] or self.media_kind}"
+
+
+class PesuBlock(models.Model):
+    by = models.ForeignKey(PesuUser, on_delete=models.CASCADE, related_name="blocks")
+    who = models.ForeignKey(PesuUser, on_delete=models.CASCADE, related_name="+")
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        unique_together = [("by", "who")]
+
+
+class PesuReport(models.Model):
+    """A chat someone reported — the only chats the admin can read. `snapshot` keeps its last messages as they were
+    when reported, so it can still be judged if the other person deletes it."""
+    REASONS = [
+        ("spam", "Spam or scam"), ("abuse", "Harassment or hate"), ("sexual", "Sexual content"),
+        ("child", "A child may be at risk"), ("threat", "Threats or violence"), ("other", "Something else"),
+    ]
+    STATUSES = [("open", "Open"), ("dismissed", "Dismissed"), ("banned", "Banned")]
+    chat = models.ForeignKey(PesuChat, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    by = models.ForeignKey(PesuUser, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    who = models.ForeignKey(PesuUser, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    by_code = models.CharField(max_length=8, blank=True, default="")
+    who_code = models.CharField(max_length=8, blank=True, default="")
+    reason = models.CharField(max_length=10, choices=REASONS, default="other")
+    note = models.TextField(blank=True, default="")
+    snapshot = models.JSONField(default=list, blank=True)
+    status = models.CharField(max_length=10, choices=STATUSES, default="open", db_index=True)
+    created_at = models.DateTimeField(default=timezone.now)
+    handled_at = models.DateTimeField(null=True, blank=True)
+    handled_by = models.CharField(max_length=150, blank=True, default="")
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.get_reason_display()}: {self.who_code}"

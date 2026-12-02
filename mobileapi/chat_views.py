@@ -201,8 +201,9 @@ def _notify_agents_new_message(sender_account, body):
         .exclude(fcm_token="").exclude(fcm_token__isnull=True)
         .values_list("fcm_token", flat=True)
     )
+    # account_id: the native inbox opens that person's chat when the push is tapped (older apps ignore it).
     fcm.push(tokens, "New message from " + (sender_account.name or "a user"), body[:120],
-             source="chat", data={"type": "chat"})
+             source="chat", data={"type": "chat", "account_id": str(sender_account.pk)})
 
 
 def _notify_admin_reply(target, body):
@@ -330,9 +331,13 @@ def chat_inbox_reply(request, account_id):
 def clear_chat(account):
     """Delete every message in this person's chat, straight away and for them too. There is no undo.
     The admin console and the support inbox both clear with this."""
+    from .chat_api import delete_images  # pictures go from Cloudinary too (best effort)
+
+    pictures = list(account.chat_messages.exclude(image_public_id="").values_list("image_public_id", flat=True))
     account.chat_messages.all().delete()
     # The push log keeps the start of each reply as the notification's text: the same words.
     AppNotificationLog.objects.filter(source="chat", account=account).delete()
+    delete_images(pictures)
 
 
 @require_http_methods(["POST"])

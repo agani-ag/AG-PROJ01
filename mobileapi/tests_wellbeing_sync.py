@@ -65,3 +65,22 @@ class WellbeingSyncTests(TestCase):
         self.assertContains(r, "1 mood")
         self.assertContains(r, "1 habit")
         self.assertNotContains(r, "secret note")
+
+    def test_cycle_days_and_stock_sync_ping_and_show_as_a_count_only(self):
+        """Tools → Cycle (period diary, health data): synced like the other Wellbeing tools; the admin sees a count."""
+        now = 1_760_000_000_000
+        with mock.patch.object(fcm, "is_configured", lambda: True), mock.patch.object(fcm, "send_silent") as ping:
+            self.sync([
+                {"kind": "cycleday", "key": "20261201", "data": {"flow": 3, "sym": ["cramps"], "note": "private note"}, "updated_ms": now},
+                {"kind": "cycleday", "key": "settings", "data": {"discreet": True}, "updated_ms": now},
+                {"kind": "cyclestock", "key": "s1", "data": {"name": "Pads", "count": 4, "low": 5}, "updated_ms": now},
+            ], ["cycleday", "cyclestock"])
+            self.assertEqual(ping.call_args.args[1], {"type": "sync", "what": "wellbeing"})
+        back = self.sync([], ["cycleday", "cyclestock"], device="phone-b")["changes"]
+        self.assertEqual(sorted((c["kind"], c["key"]) for c in back),
+                         [("cycleday", "20261201"), ("cycleday", "settings"), ("cyclestock", "s1")])
+        self.client.force_login(get_user_model().objects.create_superuser("boss", "boss@example.com", "pw-123456"))
+        r = self.client.get(f"/mobile/accounts/{self.ravi.pk}")
+        self.assertContains(r, "1 cycle day")
+        self.assertNotContains(r, "private note")
+        self.assertNotContains(r, "cramps")

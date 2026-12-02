@@ -94,6 +94,7 @@ def sync_summary(account):
         "habits": counts.get("habit", 0),
         "nights": live.filter(kind="sleep").exclude(key="settings").count(),
         "moods": live.filter(kind="mood").exclude(key="settings").count(),
+        "cycle_days": live.filter(kind="cycleday").exclude(key="settings").count(),  # health data: a count only
         "step_days": live.filter(kind="steps").exclude(key="settings").count(),
         "devices": devices,
         "open_tabs": sum(d["tab_count"] for d in devices),

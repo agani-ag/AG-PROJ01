@@ -21,6 +21,8 @@ def account_dict(account):
         "partner_user": account.is_partner_user(),
         # Tools → Cloudinary: off | own (their own folder) | all (everything). Older apps ignore it.
         "cloudinary": account.cloudinary_access,
+        # A support agent: their native Chat opens the inbox of everyone's chats, not their own thread.
+        "chat_agent": bool(account.admin_chat_mode),
     }
 
 
@@ -137,11 +139,17 @@ def reminders_for(account):
     return [reminder_dict(r) for r in qs]
 
 
-def chat_message_dict(m):
-    return {
+def chat_message_dict(m, with_author=False):
+    d = {
         "id": m.id,
         "sender": m.sender,  # "user" | "admin"
         "body": m.body,
         "created_at": m.created_at.isoformat(),
         "created_at_ms": int(m.created_at.timestamp() * 1000),
+        # A picture, or None. Older apps and pages ignore it.
+        "image": ({"url": m.image_url, "width": m.image_width, "height": m.image_height}
+                  if m.image_url else None),
     }
+    if with_author:  # the console and agents see which agent replied; people only ever see "Admin"
+        d["by"] = m.author.name if m.author_id and m.author else ""
+    return d

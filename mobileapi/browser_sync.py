@@ -23,8 +23,8 @@ sends Normal data), and the admin sees counts only.
 
 Tools → Calendar sends its to-dos (`task`) and lists (`tasklist`). Tools → Wellbeing: drinks
 (`water`), step totals per day and phone (`steps`), habits and their days (`habit`, `habitlog`),
-nights (`sleep`) and mood check-ins (`mood`) — each tool's settings ride in its own kind under the
-key "settings". Tools → Shopping: lists (`shoplist`) and the things on them (`shopitem`). Tools → Channels:
+nights (`sleep`), mood check-ins (`mood`), and Cycle's period days and stock (`cycleday`, `cyclestock`) — each
+tool's settings ride in its own kind under the key "settings". Cycle is health data: the admin sees a count only. Tools → Shopping: lists (`shoplist`) and the things on them (`shopitem`). Tools → Channels:
 the channel lists the person saved (`chanlist`), so they come back after signing out and in. When a phone
 changes to-dos, wellbeing items (not steps) or shopping lists, the account's other phones get a silent
 "sync" push, so their reminders, Home rows and open lists follow at once.
@@ -53,13 +53,14 @@ HISTORY_DAYS = 90
 MAX_BOOKMARKS = 5000
 MAX_CHANGES_PER_CALL = 1000
 OTHER_DEVICE_DAYS = 30
-WELLBEING_KINDS = {"water", "steps", "habit", "habitlog", "sleep", "mood"}
+WELLBEING_KINDS = {"water", "steps", "habit", "habitlog", "sleep", "mood", "cycleday", "cyclestock"}
 SHOPPING_KINDS = {"shoplist", "shopitem"}
 CHANNEL_KINDS = {"chanlist"}
 CLIENT_KINDS = {"bookmark", "history", "shortcut", "setting", "task", "tasklist"} | WELLBEING_KINDS | SHOPPING_KINDS | CHANNEL_KINDS
 # Live items per account, so one runaway phone can't fill the database.
 MAX_LIVE = {"task": 5000, "tasklist": 100,
             "water": 20000, "steps": 3000, "habit": 200, "habitlog": 20000, "sleep": 3000, "mood": 10000,
+            "cycleday": 10000, "cyclestock": 50,
             "shoplist": 200, "shopitem": 5000, "chanlist": 200}
 # Drinks and step totals older than this are dropped (habits, nights and moods are kept).
 WELLBEING_DAYS = 400
@@ -67,6 +68,7 @@ WELLBEING_DAYS = 400
 # "what" the app syncs. Step totals change all day long, so they never ping.
 PING_KINDS = {"task": "calendar", "tasklist": "calendar",
               "water": "wellbeing", "habit": "wellbeing", "habitlog": "wellbeing", "sleep": "wellbeing", "mood": "wellbeing",
+              "cycleday": "wellbeing", "cyclestock": "wellbeing",
               "shoplist": "shopping", "shopitem": "shopping"}
 
 logger = logging.getLogger(__name__)

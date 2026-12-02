@@ -2,14 +2,14 @@
 from django.urls import path
 
 from . import views
+from . import chat_api
+from . import pesu
 from . import radio
 from . import account_views
 from . import browser_sync
 from . import dns_services
 from . import home_shortcuts
 from . import notifications_api
-from . import hub_links
-from . import hub_people
 from . import cloud_api
 from . import cloud_notify
 
@@ -45,13 +45,39 @@ urlpatterns = [
     path("reminders/ack", views.reminder_ack, name="app_reminder_ack"),
     path("chat/session", views.chat_session, name="app_chat_session"),
     path("chat/unread", views.chat_unread, name="app_chat_unread"),
+    # Native Chat with admin (chat_api.py): the person's thread, and the support agents' inbox.
+    path("chat/thread", chat_api.thread, name="app_chat_thread"),
+    path("chat/send", chat_api.send, name="app_chat_send"),
+    path("chat/typing", chat_api.typing, name="app_chat_typing"),
+    path("chat/image", chat_api.image, name="app_chat_image"),
+    path("chat/inbox", chat_api.inbox, name="app_chat_inbox"),
+    path("chat/inbox/people", chat_api.inbox_people, name="app_chat_inbox_people"),
+    path("chat/inbox/<int:account_id>", chat_api.inbox_thread, name="app_chat_inbox_thread"),
+    path("chat/inbox/<int:account_id>/reply", chat_api.inbox_reply, name="app_chat_inbox_reply"),
+    path("chat/inbox/<int:account_id>/typing", chat_api.inbox_typing, name="app_chat_inbox_typing"),
+    path("chat/inbox/<int:account_id>/clear", chat_api.inbox_clear, name="app_chat_inbox_clear"),
+    path("chat/inbox/<int:account_id>/image", chat_api.inbox_image, name="app_chat_inbox_image"),
+    # Pesu — anonymous chat (pesu.py): a phone key signed out, the sign-in token signed in.
+    path("pesu/me", pesu.me, name="app_pesu_me"),
+    path("pesu/start", pesu.start, name="app_pesu_start"),
+    path("pesu/me/delete", pesu.delete_me, name="app_pesu_delete"),
+    path("pesu/media", pesu.media, name="app_pesu_media"),
+    path("pesu/chats", pesu.chats, name="app_pesu_chats"),
+    path("pesu/chats/start", pesu.start_chat, name="app_pesu_start_chat"),
+    path("pesu/find", pesu.find, name="app_pesu_find"),
+    path("pesu/chats/<int:chat_id>", pesu.chat_thread, name="app_pesu_thread"),
+    path("pesu/chats/<int:chat_id>/send", pesu.send, name="app_pesu_send"),
+    path("pesu/chats/<int:chat_id>/accept", pesu.accept, name="app_pesu_accept"),
+    path("pesu/chats/<int:chat_id>/decline", pesu.decline, name="app_pesu_decline"),
+    path("pesu/chats/<int:chat_id>/hide", pesu.hide, name="app_pesu_hide"),
+    path("pesu/chats/<int:chat_id>/report", pesu.report, name="app_pesu_report"),
+    path("pesu/block", pesu.block, name="app_pesu_block"),
+    path("pesu/unblock", pesu.unblock, name="app_pesu_unblock"),
+    path("pesu/blocked", pesu.blocked, name="app_pesu_blocked"),
     path("config", views.config, name="app_config"),
     path("shortcuts", home_shortcuts.catalog, name="app_shortcuts"),  # home page catalogue, no sign-in
     path("dns", dns_services.catalog, name="app_dns"),  # DNS services for browsing, no sign-in
     path("general-links", views.general_links, name="app_general_links"),  # SyncUp links for everyone, no sign-in
-    path("hub/links", hub_links.hub_links, name="app_hub_links"),
-    path("hub/people", hub_people.people, name="app_hub_people"),  # SyncHub copies SyncUp's people (links key)
-    path("hub/people/who", hub_people.who, name="app_hub_people_who"),
     # Partner action / verification prompts shown on the phone
     # App → Tools → Cloudinary (cloud_api.py): the server signs, the phone talks to Cloudinary itself.
     path("cloud/access", cloud_api.access, name="app_cloud_access"),

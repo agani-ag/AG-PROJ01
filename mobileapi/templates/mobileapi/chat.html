@@ -82,6 +82,8 @@
             font-size: 15px; font-family: inherit; background: var(--surface); color: var(--text); max-height: 120px; }
         button.send { border: none; background: var(--me-bg); color: #fff; border-radius: 50%; width: 44px; height: 44px;
             font-size: 18px; flex: 0 0 44px; cursor: pointer; }
+            .chat-pic { display: block; max-width: min(240px, 100%); max-height: 320px; border-radius: 12px; }
+        .chat-cap { margin-top: 6px; }
     </style>
 </head>
 <body>
@@ -123,6 +125,14 @@
         var lastDay = null, lastSender = null;
 
         function esc(s) { var d = document.createElement("div"); d.textContent = s == null ? "" : s; return d.innerHTML; }
+        // A picture in a message (Cloudinary): shown at a light size, opens full size.
+        function picUrl(u) { var i = u.indexOf("/upload/"); return i < 0 ? u : u.slice(0, i + 8) + "c_limit,w_600,h_600,q_auto,f_auto/" + u.slice(i + 8); }
+        function bubbleHtml(m) {
+            var h = "";
+            if (m.image && m.image.url) h += '<a href="' + esc(m.image.url) + '" target="_blank" rel="noopener"><img class="chat-pic" src="' + esc(picUrl(m.image.url)) + '" alt="Photo" loading="lazy"></a>';
+            if (m.body) h += (h ? '<div class="chat-cap">' + esc(m.body) + "</div>" : esc(m.body));
+            return h;
+        }
         function timeOnly(ms) { try { return new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); } catch (e) { return ""; } }
         function dayLabel(ms) {
             var d = new Date(ms), t = new Date();
@@ -154,7 +164,7 @@
             row.dataset.id = m.id;
             var meta = '<span class="t">' + timeOnly(m.created_at_ms) + "</span>";
             if (m.sender === "user") meta += '<span class="tick">&#10003;</span>';   // ✓ (read state set later)
-            row.innerHTML = '<div class="col"><div class="bubble">' + esc(m.body) + '</div><div class="meta">' + meta + "</div></div>";
+            row.innerHTML = '<div class="col"><div class="bubble">' + bubbleHtml(m) + '</div><div class="meta">' + meta + "</div></div>";
             messages.appendChild(row);
             lastSender = m.sender;
         }

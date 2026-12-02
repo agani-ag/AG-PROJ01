@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% block title %}Pesu report{% endblock %}
+
+{% block content %}
+<style>
+    .pesu-msgs { display: flex; flex-direction: column; gap: 8px; }
+    .pesu-msg { max-width: min(560px, 85%); padding: 8px 12px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--border); overflow-wrap: anywhere; }
+    .pesu-msg.them { align-self: flex-start; border-color: var(--danger); }
+    .pesu-msg.other { align-self: flex-end; }
+    .pesu-msg small { display: block; color: var(--muted); font-size: 12px; margin-bottom: 2px; }
+    .pesu-msg img, .pesu-msg video { display: block; max-width: 100%; max-height: 320px; border-radius: 8px; margin-top: 4px; }
+    .pesu-msg audio { display: block; width: 260px; max-width: 100%; margin-top: 4px; }
+</style>
+<div class="page-head">
+    <div class="titles">
+        <a class="back" href="{% url 'mobile_pesu' %}">{% icon "arrow-left" "icon-sm" %}Pesu</a>
+        <h1>{{ report.get_reason_display }}</h1>
+        <p class="page-sub">Reported {{ report.created_at|date:"j M Y, H:i" }} · {% if report.status == "open" %}<span class="badge badge-warning">Open</span>{% elif report.status == "banned" %}<span class="badge badge-danger">Banned</span>{% else %}<span class="badge">Dismissed</span>{% endif %}</p>
+    </div>
+</div>
+
+{% if report.reason == "child" %}
+<div class="card" style="border-color:var(--danger)"><div class="card-body">
+    <b>A child may be at risk.</b> Ban at once if the chat shows it, keep this report (it holds the evidence), and report it
+    to the authorities: India's National Cyber Crime portal (cybercrime.gov.in), or NCMEC (report.cybertip.org) elsewhere.
+</div></div>
+{% endif %}
+
+<div class="card">
+    <div class="card-head">{% icon "info" %}<h2>Details</h2></div>
+    <div class="card-body">
+        <dl class="kv">
+            <dt>Reported person</dt><dd><code>{{ shown_who }}</code>{% if who %}{% if who.name %} · “{{ who.name }}”{% endif %}{% if who.account_id %} · <a href="{% url 'mobile_account_edit' who.account_id %}">signed-in account</a>{% else %} · anonymous{% endif %}{% if who.banned_at %} · <span class="badge badge-danger">Banned {{ who.banned_at|date:"j M Y" }}</span>{% endif %}{% else %} · deleted their ID{% endif %}</dd>
+            <dt>Other reports about them</dt><dd>{{ others }}</dd>
+            <dt>Reported by</dt><dd><code>{{ shown_by }}</code></dd>
+            <dt>Their note</dt><dd>{{ report.note|default:"—"|linebreaksbr }}</dd>
+            {% if report.handled_at %}<dt>Handled</dt><dd>{{ report.handled_by }} · {{ report.handled_at|date:"j M Y, H:i" }}</dd>{% endif %}
+        </dl>
+    </div>
+    <div class="card-body" style="display:flex;gap:8px;flex-wrap:wrap;border-top:1px solid var(--border)">
+        {% if report.status == "open" %}
+        <form method="POST" action="{% url 'mobile_pesu_report_action' report.pk %}">{% csrf_token %}<input type="hidden" name="action" value="ban"><button class="btn btn-danger" type="submit">{% icon "ban" %}Ban {{ shown_who }}</button></form>
+        <form method="POST" action="{% url 'mobile_pesu_report_action' report.pk %}">{% csrf_token %}<input type="hidden" name="action" value="dismiss"><button class="btn" type="submit">{% icon "check" %}Dismiss</button></form>
+        {% endif %}
+        {% if who and who.banned_at %}
+        <form method="POST" action="{% url 'mobile_pesu_report_action' report.pk %}">{% csrf_token %}<input type="hidden" name="action" value="unban"><button class="btn" type="submit">{% icon "rotate-ccw" %}Lift the ban</button></form>
+        {% endif %}
+        {% if report.chat_id %}
+        <form method="POST" action="{% url 'mobile_pesu_report_action' report.pk %}" onsubmit="return confirm('Delete this chat for both people? The report keeps its snapshot.')">{% csrf_token %}<input type="hidden" name="action" value="delete_chat"><button class="btn btn-ghost" type="submit">{% icon "trash" %}Delete the chat</button></form>
+        {% endif %}
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-head">{% icon "file-text" %}<h2>When it was reported</h2><span class="help" style="margin-left:auto">red edge = the reported person</span></div>
+    <div class="card-body pesu-msgs">
+        {% for m in snapshot %}{% include "mobileapi/_pesu_msg.html" %}{% empty %}<div class="empty">No messages.</div>{% endfor %}
+    </div>
+</div>
+
+{% if report.chat_id %}
+<div class="card">
+    <div class="card-head">{% icon "messages-square" %}<h2>The chat now</h2><span class="help" style="margin-left:auto">latest 100</span></div>
+    <div class="card-body pesu-msgs">
+        {% for m in live %}{% include "mobileapi/_pesu_msg.html" %}{% empty %}<div class="empty">No messages.</div>{% endfor %}
+    </div>
+</div>
+{% endif %}
+{% endblock %}

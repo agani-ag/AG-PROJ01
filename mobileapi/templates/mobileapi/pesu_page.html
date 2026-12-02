@@ -1,0 +1,148 @@
+{% load static %}<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="only light">
+    <meta name="theme-color" content="#ffffff">
+    <title>{% if page == "child" %}Child Safety Standards{% else %}Pesu Rules{% endif %} — {{ company_name }} (SyncUp)</title>
+    <meta name="robots" content="index, follow">
+    <style>
+        /* The privacy page's colours (light only: a WebView must not darken it). */
+        :root {
+            color-scheme: only light;
+            --bg: #f6f8fb; --surface: #ffffff; --surface-2: #f1f4f9; --border: #e2e8f0;
+            --text: #0f172a; --body: #334155; --muted: #5b6472;
+            --accent: #2563eb; --accent-soft: #eaf1fe; --accent-ink: #1e40af;
+            --danger: #b91c1c; --danger-soft: #fdecec;
+        }
+        * { box-sizing: border-box; }
+        html { -webkit-text-size-adjust: 100%; }
+        body { margin: 0; background: var(--bg); color: var(--body); line-height: 1.65; font-size: 16px;
+               font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+        a { color: var(--accent); text-underline-offset: 2px; }
+        strong { color: var(--text); font-weight: 600; }
+        .container { max-width: 820px; margin: 0 auto; padding: 0 16px; }
+        .topbar { background: var(--surface); border-bottom: 1px solid var(--border); }
+        .topbar .container { display: flex; align-items: center; height: 56px; }
+        .brand { display: inline-flex; align-items: center; gap: 10px; color: var(--text); font-weight: 700; font-size: 1.05rem; text-decoration: none; }
+        .brand img { width: 30px; height: 30px; display: block; }
+        .hero { padding: 32px 0 20px; }
+        .hero h1 { margin: 0 0 8px; color: var(--text); font-size: 1.85rem; line-height: 1.2; font-weight: 700; }
+        .hero p { margin: 0; color: var(--muted); }
+        .article { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 0 18px; margin-bottom: 48px; }
+        section { padding: 22px 0; border-top: 1px solid var(--border); }
+        section:first-child { border-top: 0; }
+        section h2 { margin: 0 0 10px; color: var(--text); font-size: 1.15rem; line-height: 1.3; font-weight: 650; }
+        section p { margin: 0 0 10px; }
+        section > :last-child { margin-bottom: 0; }
+        .list { margin: 0 0 12px; padding-left: 20px; }
+        .list li { margin: 6px 0; }
+        .list li::marker { color: var(--accent); }
+        .alert { padding: 12px 16px; border-radius: 10px; background: var(--danger-soft); border-left: 3px solid var(--danger); color: #7f1d1d; }
+        .contact { padding: 14px 16px; border-radius: 10px; background: var(--surface-2); color: var(--text); overflow-wrap: anywhere; }
+        @media (min-width: 640px) { .article { padding: 0 32px; } .hero h1 { font-size: 2.2rem; } }
+    </style>
+</head>
+<body>
+<header class="topbar">
+    <div class="container">
+        <a class="brand" href="{% url 'privacy_policy' %}"><img src="{% static 'images/app-icon.svg' %}" alt="">SyncUp</a>
+    </div>
+</header>
+<main class="container">
+{% if page == "child" %}
+    <div class="hero">
+        <h1>Child Safety Standards</h1>
+        <p>How SyncUp, by {{ company_name }}, protects children from sexual abuse and exploitation (CSAE).</p>
+    </div>
+    <div class="article">
+        <section>
+            <h2>Zero tolerance</h2>
+            <p>SyncUp does not allow child sexual abuse material (CSAM) or any content or behaviour that sexually exploits,
+               abuses or endangers children — including grooming, sexualising minors, sextortion and trafficking. This applies
+               everywhere in the app, including Pesu chats, the chat with support and anything shared through it.</p>
+            <p>Pesu, SyncUp's chat with other people, is only for people aged 18 or over. Everyone confirms their age and
+               agrees to the <a href="{% url 'pesu_terms' %}">Pesu rules</a> before they can use it.</p>
+        </section>
+        <section>
+            <h2>How to report</h2>
+            <ul class="list">
+                <li><strong>In the app:</strong> in any Pesu chat, open the menu and choose <strong>Report</strong>, then
+                    <strong>“A child may be at risk”</strong>. You can block the person at the same time.</li>
+                <li><strong>By email:</strong> write to <a href="mailto:{{ contact_email }}">{{ contact_email }}</a>.</li>
+                <li>If a child is in immediate danger, contact your local police first. In India, you can also report at
+                    <a href="https://cybercrime.gov.in" rel="noopener">cybercrime.gov.in</a> or call 1930; elsewhere, report
+                    to <a href="https://report.cybertip.org" rel="noopener">NCMEC's CyberTipline</a> or your national hotline.</li>
+            </ul>
+        </section>
+        <section>
+            <h2>What we do</h2>
+            <ul class="list">
+                <li>A report keeps a copy of the reported chat's latest messages, so it can be reviewed even if the other person
+                    deletes it. Reports about children are reviewed first.</li>
+                <li>We remove the content, and suspend the person's Pesu ID and the phone it was made on.</li>
+                <li>We report child sexual abuse material and exploitation to the relevant authorities — in India the National
+                    Cyber Crime Reporting Portal, and NCMEC where applicable — and keep the evidence they need, as the law requires.</li>
+                <li>We comply with the child-safety laws that apply to us, and cooperate with law enforcement requests.</li>
+            </ul>
+        </section>
+        <section>
+            <h2>Contact for child safety</h2>
+            <p class="contact">Child safety point of contact: <a href="mailto:{{ contact_email }}">{{ contact_email }}</a><br>
+               App: SyncUp (Google Play, com.agani.syncup)</p>
+        </section>
+    </div>
+{% else %}
+    <div class="hero">
+        <h1>Pesu Rules</h1>
+        <p>Pesu is SyncUp's chat with other people. Using it means you agree to these rules.</p>
+    </div>
+    <div class="article">
+        <section>
+            <h2>Who can use Pesu</h2>
+            <p>You must be <strong>18 or over</strong>. You get an anonymous Pesu ID; anyone you give it to can message you.
+               If you're signed in, people who know your email or phone number can also send you a request, which you can
+               accept or decline. You can turn that off, and you can make everyone new send a request first.</p>
+        </section>
+        <section>
+            <h2>Not allowed</h2>
+            <div class="alert"><strong>Anything that sexualises, exploits or endangers a child is never allowed.</strong>
+                It is removed, the account is suspended and it is reported to the authorities. See our
+                <a href="{% url 'child_safety' %}">Child Safety Standards</a>.</div>
+            <ul class="list" style="margin-top:12px">
+                <li>Harassment, bullying, hate or threats.</li>
+                <li>Sexual content sent to anyone who didn't ask for it.</li>
+                <li>Spam, scams, phishing, or pretending to be someone else.</li>
+                <li>Sharing someone's private information or private images without their permission.</li>
+                <li>Anything illegal, including selling drugs, weapons or stolen goods.</li>
+            </ul>
+        </section>
+        <section>
+            <h2>Block and report</h2>
+            <p>In any chat you can <strong>block</strong> the person (they can't message you any more) and
+               <strong>report</strong> the chat. A report sends us that chat's latest messages — the only chats we can read.
+               We may suspend a Pesu ID, and the phone it was made on, for breaking these rules.</p>
+        </section>
+        <section>
+            <h2>Your messages</h2>
+            <ul class="list">
+                <li>Messages are kept on our server so they reach the other person, and are deleted after
+                    {{ message_days }} days. Photos, videos and voice notes are stored with our media provider, Cloudinary,
+                    and deleted with them.</li>
+                <li>Deleting a chat removes it from your list; once both people delete it, it's gone for good.</li>
+                <li>You can delete your Pesu ID in Pesu's settings: it removes every chat you're in and everything shared in them.
+                    An anonymous ID nobody has used for {{ idle_days }} days is deleted automatically.</li>
+                <li>Anything you send can be saved by the person you send it to. Don't share what you wouldn't want kept.</li>
+            </ul>
+        </section>
+        <section>
+            <h2>Contact</h2>
+            <p class="contact">Questions or reports: <a href="mailto:{{ contact_email }}">{{ contact_email }}</a> ·
+               <a href="{% url 'privacy_policy' %}">Privacy policy</a></p>
+        </section>
+    </div>
+{% endif %}
+</main>
+</body>
+</html>

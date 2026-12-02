@@ -121,7 +121,9 @@
         .page-chat.thread-open .chat-inbox { border: 0; border-radius: 0; box-shadow: none; }
         .page-chat.thread-open .composer { padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px)); }
     }
-</style>
+        .chat-pic { display: block; max-width: min(240px, 100%); max-height: 320px; border-radius: 12px; }
+        .chat-cap { margin-top: 6px; }
+    </style>
 {% endblock %}
 
 {% block content %}
@@ -174,6 +176,8 @@
         </div>
         <div id="composer" class="composer" hidden>
             <form id="replyForm" data-no-busy>
+                <button type="button" class="btn btn-ghost btn-icon btn-send" id="attachBtn" title="Send a picture" aria-label="Send a picture" hidden>{% icon "image-plus" %}</button>
+                <input type="file" id="attachFile" accept="image/*" hidden>
                 <textarea id="replyInput" class="input" rows="1" placeholder="Type a message…" aria-label="Message"></textarea>
                 <button type="submit" class="btn btn-primary btn-send" aria-label="Send message" title="Send (Enter)">{% icon "send-horizontal" %}</button>
             </form>
@@ -212,6 +216,7 @@ document.addEventListener("DOMContentLoaded", function () {
     var URL_TYPING = "{% url 'mobile_chat_typing' 0 %}";
     var URL_PEOPLE = "{% url 'mobile_chat_people_json' %}";
     var URL_CLEAR = "{% url 'mobile_chat_clear' 0 %}";
+    var URL_IMAGE = "{% url 'mobile_chat_image' 0 %}";
     var lastTypingPing = 0;
 
     var page = document.querySelector("main.page");
@@ -236,9 +241,18 @@ document.addEventListener("DOMContentLoaded", function () {
     function replyUrl(id) { return URL_REPLY.replace(/\/0\/reply$/, "/" + id + "/reply"); }
     function typingUrl(id) { return URL_TYPING.replace(/\/0\/typing$/, "/" + id + "/typing"); }
     function clearUrl(id) { return URL_CLEAR.replace(/\/0\/clear$/, "/" + id + "/clear"); }
+    function imageUrl(id) { return URL_IMAGE.replace(/\/0\/image$/, "/" + id + "/image"); }
     function initials(n) { return (n || "?").trim().charAt(0).toUpperCase(); }
     function colorFor(id) { return COLORS[(id || 0) % COLORS.length]; }
     function esc(s) { var d = document.createElement("div"); d.textContent = s == null ? "" : s; return d.innerHTML; }
+    // A picture in a message (Cloudinary): shown at a light size, opens full size.
+    function picUrl(u) { var i = u.indexOf("/upload/"); return i < 0 ? u : u.slice(0, i + 8) + "c_limit,w_600,h_600,q_auto,f_auto/" + u.slice(i + 8); }
+    function bubbleHtml(m) {
+        var h = "";
+        if (m.image && m.image.url) h += '<a href="' + esc(m.image.url) + '" target="_blank" rel="noopener"><img class="chat-pic" src="' + esc(picUrl(m.image.url)) + '" alt="Photo" loading="lazy"></a>';
+        if (m.body) h += (h ? '<div class="chat-cap">' + esc(m.body) + "</div>" : esc(m.body));
+        return h;
+    }
     function timeOnly(ms) { try { return new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); } catch (e) { return ""; } }
     function relTime(ms) {
         if (!ms) return "";
@@ -357,7 +371,7 @@ document.addEventListener("DOMContentLoaded", function () {
         row.dataset.id = m.id;
         var meta = '<span class="time">' + timeOnly(m.created_at_ms) + "</span>";
         if (m.sender === "admin") meta += '<span class="tick">' + App.icon("check") + "</span>";
-        row.innerHTML = '<div class="msg-col"><div class="bubble">' + esc(m.body) + '</div><div class="msg-meta">' + meta + "</div></div>";
+        row.innerHTML = '<div class="msg-col"><div class="bubble">' + bubbleHtml(m) + '</div><div class="msg-meta">' + meta + "</div></div>";
         box.appendChild(row);
         lastSender = m.sender;
     }
@@ -433,6 +447,7 @@ document.addEventListener("DOMContentLoaded", function () {
                         "<b>No messages yet</b><span class=\"small\">Your first message shows in " + esc(d.account.name) + "'s app Chat.</span></div>");
                 }
                 readUptoId = d.read_upto_id || readUptoId;
+                document.getElementById("attachBtn").hidden = !d.images;  // pictures only when Cloudinary is set up
                 updateReadReceipts();
                 var tr = document.getElementById("typingRow");
                 if (tr) tr.hidden = !d.user_typing;
@@ -461,6 +476,38 @@ document.addEventListener("DOMContentLoaded", function () {
     }
 
     document.getElementById("replyForm").addEventListener("submit", function (e) { e.preventDefault(); sendReply(); });
+
+    // 📎 A picture: the server signs an upload into this person's chat folder, the browser sends the picture to
+    // Cloudinary itself, then the reply carries Cloudinary's answer (checked by the server). Any typed text goes with it.
+    var attachBtn = document.getElementById("attachBtn"), attachFile = document.getElementById("attachFile");
+    attachBtn.addEventListener("click", function () { attachFile.click(); });
+    attachFile.addEventListener("change", function () {
+        var file = attachFile.files[0], id = current;
+        attachFile.value = "";
+        if (!file || !id) return;
+        attachBtn.disabled = true;
+        App.toast("Sending the picture…", "info");
+        App.fetchJSON(imageUrl(id), { method: "POST", headers: { "X-CSRFToken": CSRF } })
+            .then(function (signed) {
+                if (file.size > signed.max_bytes) throw new Error("That picture is too big (10 MB at most).");
+                var form = new FormData();
+                Object.keys(signed.params).forEach(function (k) { form.append(k, signed.params[k]); });
+                form.append("file", file);
+                return fetch(signed.url, { method: "POST", body: form }).then(function (r) { return r.json(); });
+            })
+            .then(function (up) {
+                if (!up || up.error) throw new Error("the upload didn't go through");
+                var body = replyInput.value.trim();
+                replyInput.value = ""; replyInput.style.height = "";
+                return App.fetchJSON(replyUrl(id), { method: "POST", headers: { "X-CSRFToken": CSRF }, body: { body: body, image: up } });
+            })
+            .then(function (d) {
+                if (d && d.message && id === current) { renderMessage(d.message); updateReadReceipts(); scrollBottom(); }
+                loadList();
+            })
+            .catch(function (err) { App.toast("Couldn't send the picture: " + err.message, "error"); })
+            .then(function () { attachBtn.disabled = false; });
+    });
     replyInput.addEventListener("keydown", function (e) { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendReply(); } });
     replyInput.addEventListener("input", function () {
         replyInput.style.height = "auto"; replyInput.style.height = Math.min(replyInput.scrollHeight + 2, 120) + "px";

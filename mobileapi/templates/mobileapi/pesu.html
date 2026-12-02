@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% block title %}Pesu{% endblock %}
+
+{% block content %}
+<div class="page-head">
+    <div class="titles">
+        <h1>Pesu</h1>
+        <p class="page-sub">
+            Anonymous chat in the app's Nearby section. Chats are private: you only see chats someone
+            reported, as they were when reported.
+        </p>
+    </div>
+</div>
+
+<div class="stats">
+    <div class="stat"><span class="stat-label">{% icon "users" %}People</span><span class="stat-value">{{ counts.people }}</span><span class="stat-meta">{{ counts.signed_in }} signed in · {{ counts.active }} active today</span></div>
+    <div class="stat"><span class="stat-label">{% icon "messages-square" %}Chats</span><span class="stat-value">{{ counts.chats }}</span><span class="stat-meta">{{ counts.messages_day }} message{{ counts.messages_day|pluralize }} today</span></div>
+    <div class="stat"><span class="stat-label">{% icon "flag" %}Open reports</span><span class="stat-value">{{ open_reports|length }}</span><span class="stat-meta">oldest first</span></div>
+    <div class="stat"><span class="stat-label">{% icon "ban" %}Banned</span><span class="stat-value">{{ counts.banned }}</span><span class="stat-meta">IDs that can't send</span></div>
+</div>
+
+<div class="card">
+    <div class="card-head" style="flex-wrap:wrap">
+        {% icon "settings" %}<h2 style="flex:1 1 auto">Settings</h2>
+        {% if cfg.pesu_enabled %}<span class="badge badge-success"><span class="dot"></span>Pesu on</span>{% else %}<span class="badge">Pesu off</span>{% endif %}
+    </div>
+    <form method="POST" action="{% url 'mobile_pesu_save' %}" class="card-body stack">
+        {% csrf_token %}
+        <div class="switch-row">
+            <div class="text"><b>Master switch</b><span class="help">Off hides Pesu in the app for everyone and stops its messages. Chats are kept.</span></div>
+            <label class="switch"><input type="checkbox" name="pesu_enabled" {% if cfg.pesu_enabled %}checked{% endif %}><span class="track"></span><span class="sr-only">Pesu enabled</span></label>
+        </div>
+        <div class="help">Public pages the app links to: <a href="{% url 'pesu_terms' %}" target="_blank" rel="noopener">Pesu rules</a> · <a href="{% url 'child_safety' %}" target="_blank" rel="noopener">Child safety standards</a> (use this one in Play Console).</div>
+        <div><button class="btn btn-primary" type="submit">{% icon "save" %}Save</button></div>
+    </form>
+</div>
+
+<div class="card">
+    <div class="card-head">{% icon "flag" %}<h2>Open reports</h2></div>
+    {% if open_reports %}
+    <div class="table-wrap">
+        <table class="table table-stack">
+            <thead><tr><th>Reported</th><th>Reason</th><th>Reported by</th><th>When</th><th></th></tr></thead>
+            <tbody>
+            {% for r in open_reports %}
+                <tr>
+                    <td data-label="Reported"><code>{{ r.who_code|slice:":4" }}-{{ r.who_code|slice:"4:" }}</code></td>
+                    <td data-label="Reason">{% if r.reason == "child" %}<span class="badge badge-danger">{{ r.get_reason_display }}</span>{% else %}{{ r.get_reason_display }}{% endif %}</td>
+                    <td data-label="Reported by"><code>{{ r.by_code|slice:":4" }}-{{ r.by_code|slice:"4:" }}</code></td>
+                    <td data-label="When">{{ r.created_at|timesince }} ago</td>
+                    <td><a class="btn btn-sm" href="{% url 'mobile_pesu_report' r.pk %}">Open</a></td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <div class="empty">{% icon "circle-check" %}No open reports.</div>
+    {% endif %}
+</div>
+
+{% if handled %}
+<div class="card">
+    <div class="card-head">{% icon "archive" %}<h2>Handled</h2></div>
+    <div class="table-wrap">
+        <table class="table table-stack">
+            <thead><tr><th>Reported</th><th>Reason</th><th>Outcome</th><th>By</th><th></th></tr></thead>
+            <tbody>
+            {% for r in handled %}
+                <tr>
+                    <td data-label="Reported"><code>{{ r.who_code|slice:":4" }}-{{ r.who_code|slice:"4:" }}</code></td>
+                    <td data-label="Reason">{{ r.get_reason_display }}</td>
+                    <td data-label="Outcome">{% if r.status == "banned" %}<span class="badge badge-danger">Banned</span>{% else %}<span class="badge">Dismissed</span>{% endif %}</td>
+                    <td data-label="By">{{ r.handled_by }}{% if r.handled_at %} · {{ r.handled_at|timesince }} ago{% endif %}</td>
+                    <td><a class="btn btn-sm btn-ghost" href="{% url 'mobile_pesu_report' r.pk %}">View</a></td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endif %}
+{% endblock %}

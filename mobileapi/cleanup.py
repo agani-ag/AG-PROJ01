@@ -71,9 +71,12 @@ def run_cleanup(vacuum=False):
         # "Unread by the recipient" — a user message the admin hasn't read, or an admin message
         # the user hasn't read — is kept no matter how old.
         unread = Q(sender="user", read_by_admin=False) | Q(sender="admin", read_by_user=False)
-        stats["chat_messages"] = (
-            AppChatMessage.objects.filter(created_at__lt=cutoff).exclude(unread).delete()[0]
-        )
+        old = AppChatMessage.objects.filter(created_at__lt=cutoff).exclude(unread)
+        pictures = list(old.exclude(image_public_id="").values_list("image_public_id", flat=True))
+        stats["chat_messages"] = old.delete()[0]
+        if pictures:  # their pictures leave Cloudinary too (best effort)
+            from .chat_api import delete_images
+            stats["chat_pictures"] = delete_images(pictures)
 
     if cfg.cleanup_inactive_device_days:
         cutoff = now - timedelta(days=cfg.cleanup_inactive_device_days)
@@ -96,6 +99,10 @@ def run_cleanup(vacuum=False):
         )
 
     stats.update(tidy_sync_items(now))
+
+    # Pesu: old messages and their uploads, anonymous IDs nobody has used for months, old handled reports.
+    from . import pesu
+    stats.update(pesu.cleanup(now))
 
     if vacuum:
         # Reclaims file space freed by the deletes. Locks the DB briefly, so it's opt-in and best

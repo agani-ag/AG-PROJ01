@@ -19,6 +19,7 @@ from django.urls import path, include
 from django.conf import settings
 from django.conf.urls.static import static
 
+from mobileapi import pesu as mobile_pesu
 from mobileapi import views as mobile_views
 
 urlpatterns = [
@@ -32,5 +33,8 @@ urlpatterns = [
     path('chat/', include('mobileapi.chat_urls')),       # user↔admin web chat (opened in the app WebView)
     # Public privacy policy page — use this URL in Play Console → App content.
     path('privacy/', mobile_views.privacy_policy, name='privacy_policy'),
+    # Pesu's rules, and the child-safety (CSAE) standards Play asks for — public pages.
+    path('pesu/terms/', mobile_pesu.terms, name='pesu_terms'),
+    path('child-safety/', mobile_pesu.child_safety, name='child_safety'),
     path('', include('syncup.urls')),
 ] + static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)

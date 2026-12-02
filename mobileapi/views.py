@@ -451,6 +451,8 @@ def delete_account(request):
     weren't theirs). Its phones stay registered as signed-out installs, as after a sign-out, so they
     keep getting public broadcasts. The email and phone are free to sign up with again."""
     account = request.account
+    from . import pesu
+    pesu.forget_account(account)  # its Pesu ID, chats and their uploads on Cloudinary
     with transaction.atomic():
         AppNotificationLog.objects.filter(account=account).delete()
         AppDevice.objects.filter(account=account).update(account=None)
@@ -632,6 +634,10 @@ def _config_dict(request):
         "signup_enabled": cfg.signup_enabled,
         # One switch for everyone (the admin Radio page).
         "radio_enabled": bool(cfg.radio_enabled),
+        # Pesu (anonymous chat): one switch; its rules and the child-safety standards are public pages.
+        "pesu_enabled": bool(cfg.pesu_enabled),
+        "pesu_terms_url": _public_url(request, "pesu_terms"),
+        "child_safety_url": _public_url(request, "child_safety"),
         "announcement": {
             "active": cfg.announcement_active,
             "title": cfg.announcement_title or "",

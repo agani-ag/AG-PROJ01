@@ -19,6 +19,7 @@ RELEASES = [
     ("9.1", 13),
     ("10", 14),  # Android TV, Cloud (Cloudinary), copies between Cloud and stations' Shared folders
     ("10.1", 15),  # Cloud: own folder read straight from Cloudinary, file counts, type filter
+    ("11", 16),  # SyncHub retired: native chat with admin (pictures), Cycle, Pesu (anonymous chat); Group tile → Share
 ]
 
 

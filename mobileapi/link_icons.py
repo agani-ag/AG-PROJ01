@@ -1,5 +1,5 @@
 """The icons a SyncUp link can show, and their colours — one list for the admin picker, the APIs
-(SyncHub's hub/links, the Partner API) and what the app is sent.
+(the Partner API) and what the app is sent.
 
 A link shows, in order: its picked icon in its colour; else ("Auto", no icon) the website's own
 icon, which the phone fetches; else a coloured letter. The app draws the icons itself (Material

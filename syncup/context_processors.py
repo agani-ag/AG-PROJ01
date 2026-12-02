@@ -11,4 +11,8 @@ def admin_shell(request):
         from mobileapi.admin_views import chat_counts
         return chat_counts()
 
-    return {"nav_chat_counts": chat_counts}
+    def pesu_reports():
+        from mobileapi.models import PesuReport
+        return PesuReport.objects.filter(status="open").count()
+
+    return {"nav_chat_counts": chat_counts, "nav_pesu_reports": pesu_reports}

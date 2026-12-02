@@ -264,9 +264,10 @@ def send(tokens, title, body, data=None, image=None, timeout=15, max_workers=MAX
     return success, fail
 
 
-def send_silent(tokens, data, timeout=8):
+def send_silent(tokens, data, timeout=8, priority="normal"):
     """A data-only message (nothing shown on the phone) — e.g. {"type": "sync"} so a user's other
-    phones fetch their changed to-dos. Not logged in the Push Log: the user never sees it.
+    phones fetch their changed to-dos. Not logged in the Push Log: the user never sees it. priority "high" for
+    chat (Pesu): delivered at once even in Doze, so the phone can fetch and show the message.
     Returns (success_count, fail_count)."""
     tokens = [t for t in (tokens or []) if t]
     if not tokens:
@@ -281,7 +282,7 @@ def send_silent(tokens, data, timeout=8):
     dead = []
     with requests.Session() as session:
         for token in tokens:
-            message = {"message": {"token": token, "data": str_data, "android": {"priority": "normal", "ttl": "3600s"}}}
+            message = {"message": {"token": token, "data": str_data, "android": {"priority": priority, "ttl": "3600s"}}}
             try:
                 resp = session.post(url, headers=headers, data=json.dumps(message), timeout=timeout)
             except requests.RequestException:
