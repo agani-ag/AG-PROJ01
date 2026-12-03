@@ -533,6 +533,9 @@ def delete_me(request):
 def delete_user(user):
     chats = PesuChat.objects.filter(Q(a=user) | Q(b=user))
     delete_media(PesuMessage.objects.filter(chat__in=chats))
+    from .models import PesuGroupMessage  # their messages in People groups' chats go too
+    delete_media(PesuGroupMessage.objects.filter(sender=user))
+    PesuGroupMessage.objects.filter(sender=user).delete()
     if user.banned_at:  # keep the row (and its phone) banned, without any of its chats
         chats.delete()
         PesuBlock.objects.filter(Q(by=user) | Q(who=user)).delete()
@@ -585,8 +588,12 @@ def chats(request):
                 waiting.append(d)
         else:
             out.append(d)
+    group_unread = 0
+    if request.pesu_account is not None and me_.adult_at is not None and reachable(me_):
+        from . import talk_groups  # Talk → Groups: counted on the Talk tile too
+        group_unread = talk_groups.unread_total(request.pesu_account, me_)
     return JsonResponse({"chats": out, "requests": waiting, "me": me_dict(me_),
-                         "can_find": request.pesu_account is not None})
+                         "can_find": request.pesu_account is not None, "group_unread": group_unread})
 
 
 def _new_chat(me_, peer, via, force_request=False):
@@ -924,6 +931,8 @@ def cleanup(now=None):
         old = PesuMessage.objects.filter(created_at__lt=now - timedelta(days=days)).exclude(unread)
         stats["pesu_uploads"] = delete_media(old)
         stats["pesu_messages"] = old.delete()[0]
+        from . import talk_groups  # People groups' chats keep the same days
+        stats["pesu_group_uploads"], stats["pesu_group_messages"] = talk_groups.cleanup(now, days)
     idle = PesuUser.objects.filter(account__isnull=True, banned_at__isnull=True,
                                    last_seen__lt=now - timedelta(days=IDLE_DAYS))
     n = 0

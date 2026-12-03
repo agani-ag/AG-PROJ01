@@ -452,6 +452,8 @@ def delete_account(request):
     keep getting public broadcasts. The email and phone are free to sign up with again."""
     account = request.account
     from . import pesu
+    from . import people
+    people.forget_account(account)  # groups it owns (unless handed over), memberships, connections, shares
     pesu.forget_account(account)  # its Pesu ID, chats and their uploads on Cloudinary
     with transaction.atomic():
         AppNotificationLog.objects.filter(account=account).delete()
@@ -815,6 +817,8 @@ GO_KINDS = {
     "decide": ("Decide together", "Join this room in SyncUp to toss, spin and pick together.", 6),
     "drop": ("A file for you", "Open SyncUp to get this file (it works for a day).", 6),
     "pesu": ("Message me on Talk", "Open SyncUp to start a Talk chat with this ID.", 8),
+    # People (Settings → People): someone's connect code, or a group's invitation.
+    "people": ("Connect on SyncUp", "Open SyncUp to connect, or to join this group.", 8),
 }
 
 

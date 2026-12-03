@@ -21,6 +21,8 @@ RELEASES = [
     ("10.1", 15),  # Cloud: own folder read straight from Cloudinary, file counts, type filter
     ("11", 16),  # SyncHub retired: native chat with admin, Cycle, Talk (anonymous chat); SyncUp Live: live chats,
                  # TV remote + pointer, Decide / Share over the internet, SYNC codes; native QR scanner
+    ("12", 17),  # People: connections, groups, shared lists (Calendar / Shopping / Cycle), assigning, Split ledger,
+                 # Talk group chats, Call · Message · WhatsApp reminders; TVs and car screens back (portrait optional)
 ]
 
 

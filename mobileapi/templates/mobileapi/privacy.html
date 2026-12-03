@@ -189,8 +189,23 @@
                    pads). It stays on your phone; it reaches our servers only if you're signed in with Wellbeing
                    sync on, so it appears on your other signed-in phones. It is used only for that, and to
                    work out predictions on your phone. <strong>Administrators see only how many days are
-                   logged, never what they say</strong>, and it is never used for advertising or shared.
+                   logged, never what they say</strong>, and it is never used for advertising or shared with
+                   anyone you didn't choose. You can choose to let one or more of your People connections see it —
+                   <strong>dates only</strong> (period days and predictions) or <strong>everything</strong> — never a
+                   group; they can only read it, and stopping takes it off their phones at once.
                    Turn its sync off in <strong>Settings → Sync</strong>, or delete days in Cycle.</p>
+                <p class="block"><strong>People (connections, groups and what you share with them).</strong> Signed in,
+                   <strong>Settings → People</strong> keeps the people you connect with (one to one, by your SyncUp
+                   code, QR or link — the label you give them is seen only by you) and the groups you make or join
+                   (a name, an icon and a colour; up to 20 people). Members of a group see each other's names. When
+                   you share a Calendar, To-do or Shopping list, or your Cycle diary, with a group or a connection,
+                   one copy of it is kept on our servers for everyone you shared it with, with who changed what
+                   last; <strong>Busy only</strong> sends only the times of your to-dos, never their titles or notes.
+                   A to-do you give someone is copied into their To-do and its progress comes back to you; the
+                   phone number on a Call, Message or WhatsApp reminder <strong>never leaves your phone</strong>.
+                   A group's or a connection's Split ledger keeps the expenses and payments added to it. Things
+                   people send each other here happen only when someone chooses to. Pushes about them carry no
+                   names or titles.</p>
                 <p class="block"><strong>Chat with support.</strong> Messages you send to the SyncUp team, and any
                    picture you attach, are stored on our servers (pictures with <strong>Cloudinary</strong>) so
                    support can answer you. Only SyncUp's support staff can read them.</p>
@@ -204,7 +219,10 @@
                    message you sent{% if message_days %}, and read messages are deleted {{ message_days }}
                    day{{ message_days|pluralize }} after they're sent{% endif %}. <strong>SyncUp staff can read a chat only when someone reports it</strong> — the report
                    keeps a copy of its latest messages to review. We also keep who you blocked and reports you
-                   made. Pushes about new messages carry no message text. See the
+                   made. Each People group is also a group chat in Talk, for its members who are on Talk (18+);
+                   messages there follow the same rules, the group's Owner can delete any message, and someone who
+                   leaves or is removed from the group has their messages in it deleted. Pushes about new messages
+                   carry no message text. See the
                    <a href="{% url 'pesu_terms' %}">Talk rules</a>.</p>
 
                 <p class="block"><strong>Device information (automatic, for every install).</strong> A per-installation
@@ -364,6 +382,11 @@
                         Delete my Talk ID</strong> deletes your ID with every chat you're in. An anonymous ID nobody
                         uses for 180 days is deleted. A reported chat's copy is kept until it has been reviewed
                         (and longer only where the law requires it). Deleting your account deletes your Talk ID.</li>
+                    <li><strong>People:</strong> everything is deleted for good, never archived. Removing a connection
+                        deletes what you shared with each other and your ledger; deleting a group deletes it for
+                        everyone, with its ledger and group chat (lists shared into it stay with their owners).
+                        Deleting your account asks you to hand over the groups you own first — any you don't are
+                        deleted for everyone — and removes you from the others, with your messages in their chats.</li>
                     <li><strong>Cloud files</strong> are kept until you delete them; a file you delete in Cloud is
                         removed from Cloudinary straight away. When your account is deleted, its Cloud files are
                         listed for deletion at once and removed from Cloudinary by an administrator.</li>

@@ -1641,6 +1641,8 @@ class PesuReport(models.Model):
     ]
     STATUSES = [("open", "Open"), ("dismissed", "Dismissed"), ("banned", "Banned")]
     chat = models.ForeignKey(PesuChat, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    # A People group's Talk chat that was reported (Talk → Groups); its snapshot holds the group's last messages.
+    group = models.ForeignKey("PeopleGroup", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
     by = models.ForeignKey(PesuUser, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
     who = models.ForeignKey(PesuUser, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
     by_code = models.CharField(max_length=8, blank=True, default="")
@@ -1687,3 +1689,218 @@ class ShareDrop(models.Model):
     @property
     def shown_code(self):
         return f"{self.code[:3]}-{self.code[3:]}"
+
+
+# --------------------------------------------------------------------------- #
+# People (user, 3 Dec 2026; mockup AG-PROJ04 docs/mockup/syncup-people.html): connections (one to one), groups with an
+# Owner and Members, lists shared into "spaces" with a role, to-dos given to someone, and Split ledgers. Signed in only.
+# Everything is a hard delete. See mobileapi/people.py.
+# --------------------------------------------------------------------------- #
+PEOPLE_MAX_MEMBERS = 20
+PEOPLE_MAX_GROUPS = 30
+
+
+def new_people_code():
+    """A People code (shown SYNC-ABCD-EFGH, like a Talk ID): never the same as a Talk ID, so search can tell them apart."""
+    for _ in range(20):
+        code = new_pesu_code()
+        if not (PesuUser.objects.filter(code=code).exists() or PeopleProfile.objects.filter(code=code).exists()
+                or PeopleGroup.objects.filter(code=code).exists()):
+            return code
+    return new_pesu_code()
+
+
+class PeopleProfile(models.Model):
+    """An account's own People settings and its connect code ("Connect with me": SYNC-…, a QR, a link)."""
+    account = models.OneToOneField(AppAccount, on_delete=models.CASCADE, related_name="people_profile")
+    code = models.CharField(max_length=8, unique=True, default=new_people_code)
+    # To-dos and reminders others give me land straight in my To-do — except from the people in ask_first
+    # (account ids), whose wait on top of To-do; with auto_accept off, everyone's wait.
+    auto_accept = models.BooleanField(default=True)
+    ask_first = models.JSONField(default=list, blank=True)
+    created_at = models.DateTimeField(default=timezone.now)
+
+    def __str__(self):
+        return f"People · {self.account_id}"
+
+
+class PeopleConnection(models.Model):
+    """Two people connected one to one: [a] asked (with [b]'s code, or from a group), [b] accepts. Each side's label
+    ("Husband") is private to them. Being in the same group doesn't connect two people."""
+    STATES = [("request", "Request"), ("open", "Connected")]
+    a = models.ForeignKey(AppAccount, on_delete=models.CASCADE, related_name="+")
+    b = models.ForeignKey(AppAccount, on_delete=models.CASCADE, related_name="+")
+    state = models.CharField(max_length=8, choices=STATES, default="request")
+    via = models.CharField(max_length=6, default="code")  # "code" (their SYNC code / QR / link) or "group"
+    a_label = models.CharField(max_length=30, blank=True, default="")
+    b_label = models.CharField(max_length=30, blank=True, default="")
+    created_at = models.DateTimeField(default=timezone.now)
+    accepted_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["a", "b"], name="uniq_people_connection")]
+
+    def __str__(self):
+        return f"{self.a_id} ↔ {self.b_id} ({self.state})"
+
+    def other(self, account_id):
+        return self.b_id if self.a_id == account_id else self.a_id
+
+
+class PeopleGroup(models.Model):
+    """A group (Family, Friends, Trip): one Owner, up to PEOPLE_MAX_MEMBERS members. Its code lets someone join
+    (the Owner shares it). Deleting it — or its Owner's account without handing it over — removes its members,
+    ledger and Talk group chat for everyone."""
+    name = models.CharField(max_length=40)
+    icon = models.CharField(max_length=12, default="home")
+    colour = models.CharField(max_length=12, default="orange")
+    owner = models.ForeignKey(AppAccount, on_delete=models.CASCADE, related_name="+")
+    code = models.CharField(max_length=8, unique=True, default=new_people_code)
+    created_at = models.DateTimeField(default=timezone.now)
+
+    def __str__(self):
+        return self.name
+
+
+class PeopleMember(models.Model):
+    """Someone in a group (the Owner too). Their Talk group chat read mark and mute live here."""
+    group = models.ForeignKey(PeopleGroup, on_delete=models.CASCADE, related_name="members")
+    account = models.ForeignKey(AppAccount, on_delete=models.CASCADE, related_name="people_memberships")
+    joined_at = models.DateTimeField(default=timezone.now)
+    talk_read = models.BigIntegerField(default=0)
+    talk_muted = models.BooleanField(default=False)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["group", "account"], name="uniq_people_member")]
+
+
+class PeopleInvite(models.Model):
+    """The Owner invited one of their connections into the group; it waits in that person's Requests."""
+    group = models.ForeignKey(PeopleGroup, on_delete=models.CASCADE, related_name="invites")
+    account = models.ForeignKey(AppAccount, on_delete=models.CASCADE, related_name="+")
+    by = models.ForeignKey(AppAccount, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["group", "account"], name="uniq_people_invite")]
+
+
+class PeopleAsk(models.Model):
+    """"Ask to see": [by] asks to see [to]'s calendar; [to] picks the lists and how much (or declines)."""
+    by = models.ForeignKey(AppAccount, on_delete=models.CASCADE, related_name="+")
+    to = models.ForeignKey(AppAccount, on_delete=models.CASCADE, related_name="+")
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["by", "to"], name="uniq_people_ask")]
+
+
+class SharedSpace(models.Model):
+    """One shared list — a Calendar / To-do list ("tasklist"), a Shopping list ("shoplist") or a Cycle diary
+    ("cycle", connections only, read-only) — with its items: ONE
+    copy for everyone it's shared with (SpaceItem). Made when its owner first shares it; when the last share goes,
+    its items move back into the owner's own sync and the space is deleted."""
+    owner = models.ForeignKey(AppAccount, on_delete=models.CASCADE, related_name="spaces")
+    kind = models.CharField(max_length=10)  # tasklist / shoplist
+    list_key = models.CharField(max_length=128)
+    name = models.CharField(max_length=80, blank=True, default="")
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["owner", "kind", "list_key"], name="uniq_shared_space")]
+
+    def __str__(self):
+        return f"{self.owner_id} · {self.kind} · {self.name or self.list_key}"
+
+
+class SpaceShare(models.Model):
+    """Who a space is shared with: a group (everyone in it) or one account — a connection, or ([via] a group) one
+    member's own role in that group's share. Roles: busy (calendars: times only), view, edit; "none" = left out."""
+    ROLES = [("busy", "Busy only"), ("view", "Viewer"), ("edit", "Editor"), ("dates", "Cycle: dates only"),
+             ("all", "Cycle: everything"), ("none", "Not shared")]
+    space = models.ForeignKey(SharedSpace, on_delete=models.CASCADE, related_name="shares")
+    group = models.ForeignKey(PeopleGroup, null=True, blank=True, on_delete=models.CASCADE, related_name="space_shares")
+    account = models.ForeignKey(AppAccount, null=True, blank=True, on_delete=models.CASCADE, related_name="+")
+    via = models.ForeignKey(PeopleGroup, null=True, blank=True, on_delete=models.CASCADE, related_name="+")
+    role = models.CharField(max_length=5, choices=ROLES, default="view")
+    created_at = models.DateTimeField(default=timezone.now)
+
+
+class SpaceItem(models.Model):
+    """One item of a shared list (the list itself, a to-do, a thing to buy). The latest change wins, like SyncItem;
+    deletions are tombstones. [by] = who changed it last (Added by / Bought by)."""
+    space = models.ForeignKey(SharedSpace, on_delete=models.CASCADE, related_name="items")
+    kind = models.CharField(max_length=10)
+    key = models.CharField(max_length=128)
+    data = models.JSONField(default=dict, blank=True)
+    updated_ms = models.BigIntegerField(default=0)
+    deleted = models.BooleanField(default=False)
+    by = models.ForeignKey(AppAccount, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    device_id = models.CharField(max_length=255, blank=True, default="")
+    changed_at = models.DateTimeField(auto_now=True, db_index=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["space", "kind", "key"], name="uniq_space_item")]
+        indexes = [models.Index(fields=["space", "changed_at"])]
+
+
+class PeopleAssignment(models.Model):
+    """A to-do or reminder [by] gave [to]. Accepted (straight away with auto-accept), it is a to-do in [to]'s own
+    To-do (SyncItem task "as-<id>") — its In progress / Done come back here for the giver. [giver_key] is the giver's
+    own to-do it came from."""
+    STATES = [("waiting", "Waiting"), ("accepted", "Accepted"), ("declined", "Declined")]
+    by = models.ForeignKey(AppAccount, on_delete=models.CASCADE, related_name="+")
+    to = models.ForeignKey(AppAccount, on_delete=models.CASCADE, related_name="+")
+    group = models.ForeignKey(PeopleGroup, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    giver_key = models.CharField(max_length=128, blank=True, default="")
+    task = models.JSONField(default=dict, blank=True)
+    state = models.CharField(max_length=8, choices=STATES, default="waiting")
+    auto = models.BooleanField(default=False)
+    progress_ms = models.BigIntegerField(default=0)
+    progress_via = models.CharField(max_length=10, blank=True, default="")
+    done_ms = models.BigIntegerField(default=0)
+    created_at = models.DateTimeField(default=timezone.now)
+    accepted_at = models.DateTimeField(null=True, blank=True)
+
+    @property
+    def key(self):
+        return f"as-{self.pk}"
+
+
+class LedgerEntry(models.Model):
+    """One line of a Split ledger — a group's, or two connections' — in paise (₹ only). An expense: [paid_by] paid
+    [paise], split as [shares] ([{"id", "name", "paise"}]). A payment ("Mark paid"): [paid_by] paid [shares][0]."""
+    KINDS = [("expense", "Expense"), ("payment", "Payment")]
+    group = models.ForeignKey(PeopleGroup, null=True, blank=True, on_delete=models.CASCADE, related_name="ledger")
+    connection = models.ForeignKey(PeopleConnection, null=True, blank=True, on_delete=models.CASCADE, related_name="ledger")
+    kind = models.CharField(max_length=8, choices=KINDS, default="expense")
+    title = models.CharField(max_length=80, blank=True, default="")
+    paise = models.BigIntegerField(default=0)
+    paid_by_id = models.IntegerField()
+    paid_by_name = models.CharField(max_length=100, blank=True, default="")
+    shares = models.JSONField(default=list, blank=True)
+    by = models.ForeignKey(AppAccount, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+
+
+class PesuGroupMessage(models.Model):
+    """A message in a People group's Talk chat (Talk → Groups). Same fields as a 1:1 message (PesuMessage)."""
+    group = models.ForeignKey(PeopleGroup, on_delete=models.CASCADE, related_name="talk_messages")
+    sender = models.ForeignKey(PesuUser, on_delete=models.CASCADE, related_name="+")
+    text = models.TextField(blank=True, default="")
+    media_kind = models.CharField(max_length=6, blank=True, default="")
+    media_url = models.CharField(max_length=1000, blank=True, default="")
+    media_public_id = models.CharField(max_length=255, blank=True, default="")
+    media_width = models.PositiveIntegerField(null=True, blank=True)
+    media_height = models.PositiveIntegerField(null=True, blank=True)
+    media_seconds = models.FloatField(null=True, blank=True)
+    media_name = models.CharField(max_length=120, blank=True, default="")
+    media_bytes = models.BigIntegerField(null=True, blank=True)
+    created_at = models.DateTimeField(default=timezone.now, db_index=True)
+    edited_at = models.DateTimeField(null=True, blank=True)
+
+    def __str__(self):
+        return f"{self.group_id} · {self.sender}: {self.text[:40] or self.media_kind}"

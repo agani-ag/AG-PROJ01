@@ -8,6 +8,7 @@ signals go through the relay (something changed, typing, who's online, a Togethe
 Rooms:  all (every open app)  ·  acct:<id> (an account's devices: remote, send to my device, instant sync)
         agents (support agents and the portal)  ·  admin (the portal)  ·  pesu:<code> (a Pesu ID)
         dev:<id> (one install)  ·  room:<anything> (Share and Together: whoever knows the name)
+        pg:<group id> (a People group's Talk chat: its members on Talk)
 """
 import base64
 import hashlib
@@ -178,9 +179,14 @@ def ticket(request):
         mine.append(f"dev:{device.id}")
     # Talk's room once its ID is taken up (rules agreed) and switched on (18+ by date of birth; 3 Dec 2026) — an ID
     # made with the account but not used yet still gets requests as pushes.
+    group_rooms = []
     if user is not None and user.adult_at is not None and pesu.reachable(user) and cfg.pesu_enabled:
         mine.append(f"pesu:{user.code}")
         pub.append("pesu:*")
+        # Talk → Groups: each People group chat it's in (typing and "seen" go there; the server sends messages).
+        from . import talk_groups
+        group_rooms = talk_groups.rooms_for(account)
+        pub.extend(group_rooms)
     if not mine:
         return JsonResponse({"error": "Who are you?"}, status=401)
     listen = list(mine)
@@ -189,6 +195,7 @@ def ticket(request):
         if account.admin_chat_mode:
             listen.append("agents")
             pub.append("acct:*")
+    listen.extend(group_rooms)
     listen.append("all")
     return _answer(mine[0], listen, ["room:*"], pub, dev=device.id if device is not None else None)
 

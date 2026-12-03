@@ -4,6 +4,8 @@ from django.urls import path
 from . import views
 from . import chat_api
 from . import pesu
+from . import people
+from . import talk_groups
 from . import live
 from . import drops
 from . import radio
@@ -83,6 +85,44 @@ urlpatterns = [
     path("pesu/unblock", pesu.unblock, name="app_pesu_unblock"),
     path("pesu/blocked", pesu.blocked, name="app_pesu_blocked"),
     path("live/ticket", live.ticket, name="app_live_ticket"),  # SyncUp Live relay (live.py)
+    # Talk → Groups: each People group's chat (talk_groups.py).
+    path("pesu/groups", talk_groups.groups, name="app_pesu_groups"),
+    path("pesu/groups/<int:group_id>", talk_groups.thread, name="app_pesu_group_thread"),
+    path("pesu/groups/<int:group_id>/send", talk_groups.send, name="app_pesu_group_send"),
+    path("pesu/groups/<int:group_id>/messages/<int:message_id>/<str:action>", talk_groups.message_change,
+         name="app_pesu_group_message_change"),
+    path("pesu/groups/<int:group_id>/mute", talk_groups.mute, name="app_pesu_group_mute"),
+    path("pesu/groups/<int:group_id>/report", talk_groups.report, name="app_pesu_group_report"),
+    # People (people.py): connections, groups, sharing, assigning, ledgers — Settings → People in the app.
+    path("people/state", people.state, name="app_people_state"),
+    path("people/code/<str:code>", people.code_lookup, name="app_people_code"),
+    path("people/connect", people.connect, name="app_people_connect"),
+    path("people/connections/<int:conn_id>/answer", people.connection_answer, name="app_people_conn_answer"),
+    path("people/connections/<int:conn_id>/label", people.connection_label, name="app_people_conn_label"),
+    path("people/connections/<int:conn_id>/remove", people.connection_remove, name="app_people_conn_remove"),
+    path("people/groups/new", people.group_new, name="app_people_group_new"),
+    path("people/groups/join", people.group_join, name="app_people_group_join"),
+    path("people/groups/<int:group_id>/edit", people.group_edit, name="app_people_group_edit"),
+    path("people/groups/<int:group_id>/delete", people.group_delete, name="app_people_group_delete"),
+    path("people/groups/<int:group_id>/leave", people.group_leave, name="app_people_group_leave"),
+    path("people/groups/<int:group_id>/invite", people.group_invite, name="app_people_group_invite"),
+    path("people/groups/<int:group_id>/uninvite", people.group_uninvite, name="app_people_group_uninvite"),
+    path("people/groups/<int:group_id>/remove", people.group_remove, name="app_people_group_remove"),
+    path("people/groups/<int:group_id>/owner", people.group_owner, name="app_people_group_owner"),
+    path("people/invites/<int:invite_id>/answer", people.invite_answer, name="app_people_invite_answer"),
+    path("people/ask", people.ask, name="app_people_ask"),
+    path("people/asks/<int:ask_id>/answer", people.ask_answer, name="app_people_ask_answer"),
+    path("people/share", people.share, name="app_people_share"),
+    path("people/spaces/<int:space_id>/leave", people.space_leave, name="app_people_space_leave"),
+    path("people/settings", people.settings_save, name="app_people_settings"),
+    path("people/assign", people.assign, name="app_people_assign"),
+    path("people/assignments/<int:assign_id>/edit", people.assignment_edit, name="app_people_assign_edit"),
+    path("people/assignments/<int:assign_id>/cancel", people.assignment_cancel, name="app_people_assign_cancel"),
+    path("people/assignments/<int:assign_id>/answer", people.assignment_answer, name="app_people_assign_answer"),
+    path("people/ledger", people.ledger, name="app_people_ledger"),
+    path("people/ledger/add", people.ledger_add, name="app_people_ledger_add"),
+    path("people/ledger/<int:entry_id>/delete", people.ledger_delete, name="app_people_ledger_delete"),
+    path("people/before-delete", people.before_delete, name="app_people_before_delete"),
     # Share across the internet (drops.py): a file by code, or to my other device
     path("drops/sign", drops.sign, name="app_drop_sign"),
     path("drops", drops.create, name="app_drop_create"),

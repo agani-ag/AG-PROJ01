@@ -11,6 +11,8 @@ One request does both directions (a single short request, fine on PythonAnywhere
                   "key": "<stable id>", "data": {...}, "updated_ms": 1727..., "deleted": false}, ... ],
     "kinds": ["task", "tasklist"],   # optional: only these kinds come back (each app feature keeps
                                      # its own cursor — Calendar, Wellbeing and Shopping sync on their own)
+    "spaces": {"<space id>": "<cursor>"},  # optional (People): shared lists I see, each with its own cursor;
+                                     # a change to one carries "space": id (see people.py)
     "tabs": {"device_name": "Pixel 8", "tabs": [{"title": "...", "url": "..."}],   # optional
              "state": {"enabled": true, "types": ["bookmarks", "history", ...]}}
   }
@@ -108,11 +110,20 @@ def browser_sync(request):
     wanted = CLIENT_KINDS & {str(k) for k in asked} if isinstance(asked, list) and asked else CLIENT_KINDS
     applied_kinds = set()
 
+    # Shared lists (People, 3 Dec 2026): changes to a list someone shared with me carry its "space"; my own
+    # changes that belong in a list I share go into its space (people.route_own_changes) — the rest are mine alone.
+    from . import people  # here, not at the top: people → live → admin_views → admin_insights → this module
+    space_changes = [c for c in changes if isinstance(c, dict) and c.get("space")]
+    own_changes = [c for c in changes if not (isinstance(c, dict) and c.get("space"))]
     with transaction.atomic():
+        own_changes, touched = people.route_own_changes(account, device_id, own_changes)
+        refused, touched_others = people.apply_space_changes(account, device_id, space_changes)
+        rejected.extend(refused)
+        touched |= touched_others
         # ---- apply the phone's changes (latest change wins)
         bookmark_count = SyncItem.objects.filter(account=account, kind="bookmark", deleted=False).count()
         live = {}  # kind → live count, read once when a capped kind first shows up
-        for ch in changes:
+        for ch in own_changes:
             if not isinstance(ch, dict):
                 continue
             kind = ch.get("kind")
@@ -188,6 +199,11 @@ def browser_sync(request):
         SyncItem.objects.filter(account=account, kind="history", updated_ms__lt=history_cutoff_ms).delete()
         SyncItem.objects.filter(account=account, kind__in=["water", "steps"], updated_ms__lt=wellbeing_cutoff_ms)             .exclude(key="settings").delete()
 
+    # To-dos given to me (People → assigning): In progress / Done go back to whoever gave them.
+    people.track_assignments(account, own_changes)
+    if touched:
+        people.spaces_changed(touched, device_id)
+
     # ---- what changed on the server since the phone's cursor
     qs = SyncItem.objects.filter(account=account, kind__in=wanted)
     if since:
@@ -211,10 +227,15 @@ def browser_sync(request):
     ]
     for what in sorted({PING_KINDS[k] for k in applied_kinds if k in PING_KINDS}):
         _ping_other_phones(account, device_id, what)
+    # Lists shared with me, and my own shared lists: each with its own cursor (only for phones that know spaces).
+    spaces = None
+    if isinstance(data.get("spaces"), dict):
+        spaces = people.space_sync(account, data["spaces"], wanted)
     return JsonResponse({
         "success": True,
         "cursor": cursor,
         "changes": out,
+        "spaces": spaces,
         "other_devices": others,
         "rejected": rejected,
         "limits": {"history_days": HISTORY_DAYS, "max_bookmarks": MAX_BOOKMARKS},
