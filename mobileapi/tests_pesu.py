@@ -9,6 +9,7 @@ from unittest import mock
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.test import TestCase, override_settings
+from django.urls import reverse
 from django.utils import timezone
 
 from . import pesu
@@ -552,3 +553,57 @@ class TalkIdForEveryAccountTests(PesuCase):
         me = self.call("get", "pesu/me", headers=both).json()["me"]
         self.assertEqual(me["code"], anon.code)  # the phone's ID (with its chats) is the account's now
         self.assertFalse(PesuUser.objects.filter(pk=unused.pk).exists())
+
+
+class AdminAccountsTalkTests(PesuCase):
+    """Admin Accounts shows each person's age and where they stand in Talk (user, 3 Dec 2026)."""
+
+    def setUp(self):
+        super().setUp()
+        self.client.force_login(get_user_model().objects.create_superuser("boss", "boss@example.org", "pw"))
+
+    def talk(self, name, born=date(1990, 5, 1), agreed=True, banned=False):
+        a, _ = self.account(name, born=born)
+        u = pesu.ensure_for_account(a)
+        u.adult_at = timezone.now() if agreed else None
+        u.banned_at = timezone.now() if banned else None
+        u.save()
+        return a, u
+
+    def test_states(self):
+        self.assertEqual(pesu.talk_state(self.talk("Asha")[1]), "on")
+        self.assertEqual(pesu.talk_state(self.talk("Unused", agreed=False)[1]), "")
+        self.assertEqual(pesu.talk_state(self.talk("Teen", born=date.fromisoformat(years_ago(17)))[1]), "under_18")
+        self.assertEqual(pesu.talk_state(self.talk("Nodob", born=None)[1]), "no_dob")
+        self.assertEqual(pesu.talk_state(self.talk("Gone", banned=True)[1]), "suspended")
+        self.assertEqual(pesu.talk_state(None), "")
+        _, anon, _ = self.anon()
+        self.assertEqual(pesu.talk_state(anon), "on")
+
+    def test_accounts_list_shows_age_talk_pill_and_filter(self):
+        asha, asha_id = self.talk("Asha", born=date.fromisoformat(years_ago(30)))
+        self.talk("Teen", born=date.fromisoformat(years_ago(17)))
+        self.talk("Unused", agreed=False)
+        page = self.client.get(reverse("mobile_accounts")).content.decode()
+        self.assertIn(f"Talk ID SYNC-{asha_id.shown_code}", page)
+        self.assertEqual(page.count("</svg>Talk</span>"), 1)  # only Asha is in Talk
+        self.assertIn("30 yrs", page)
+        self.assertIn("17 yrs", page)
+        self.assertIn("Talk off · under 18", page)
+        only = self.client.get(reverse("mobile_accounts"), {"talk": "on"}).content.decode()
+        self.assertIn("Asha", only)
+        self.assertNotIn("Teen", only)
+        self.assertNotIn("Unused", only)
+        rest = self.client.get(reverse("mobile_accounts"), {"talk": "off"}).content.decode()
+        self.assertNotIn(">Asha<", rest)
+        self.assertIn("Teen", rest)
+
+    def test_account_page_shows_age_and_talk_pill(self):
+        asha, asha_id = self.talk("Asha", born=date.fromisoformat(years_ago(30)))
+        page = self.client.get(reverse("mobile_account_edit", args=[asha.id])).content.decode()
+        self.assertIn("age 30", page)
+        self.assertIn(f"Talk ID SYNC-{asha_id.shown_code}", page)
+        unused, _ = self.talk("Unused", born=None, agreed=False)
+        page = self.client.get(reverse("mobile_account_edit", args=[unused.id])).content.decode()
+        self.assertNotIn("Talk ID SYNC-", page)
+        self.assertIn(">optional</span></label>", page)

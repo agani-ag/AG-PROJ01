@@ -47,7 +47,7 @@ class AppAccountForm(forms.ModelForm):
         self.fields["email"].required = not self.instance.pk
         self.fields["phone"].help_text = "Indian mobile number, e.g. 98765 43210 (optional)."
         self.fields["username"].help_text = "Optional. 3–30 letters, numbers, dots or underscores."
-        self.fields["date_of_birth"].help_text = "Set by the person in the app (Pesu is 18+). Change it only to correct a mistake."
+        self.fields["date_of_birth"].help_text = "Set by the person in the app (Talk is 18+). Change it only to correct a mistake."
         self.fields["gender"].help_text = "Cycle: male = a diary for someone they care for."
         self.partner_user = self.instance.is_partner_user()
         self.fields["general_links_on"].initial = self.instance.gets_general_links()

@@ -136,6 +136,11 @@ class AppAccount(models.Model):
     def check_password(self, raw_password):
         return check_password(raw_password, self.password)
 
+    @property
+    def age(self):
+        """Whole years today from the date of birth; None without one (admin Accounts shows it)."""
+        return age_on(self.date_of_birth, timezone.localdate()) if self.date_of_birth else None
+
     def is_partner_user(self, partner_count=None):
         """Created by a partner, or added by one (any partner connection, whatever its status).
         `partner_count`: a Count("partner_connections") annotation, to skip the query in lists."""

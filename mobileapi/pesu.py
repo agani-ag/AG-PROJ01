@@ -115,6 +115,25 @@ def reachable(user):
     return user is not None and not user.banned_at and (user.account_id is None or adult(user.account))
 
 
+def talk_state(user, account=None):
+    """Where an account stands in Talk, for the admin's Accounts pages (user, 3 Dec 2026):
+    "on" = in Talk (opened it and agreed to the rules, 18+, not suspended) — others can find and message them;
+    "suspended"; "no_dob" / "under_18" = opened Talk but it's switched off by their date of birth;
+    "" = never opened Talk (every account has an ID, unused until then). [account] saves a query when known."""
+    if user is None:
+        return ""
+    if user.banned_at:
+        return "suspended"
+    if user.adult_at is None:
+        return ""
+    if user.account_id is None:
+        return "on"
+    account = account if account is not None else user.account
+    if not account.date_of_birth:
+        return "no_dob"
+    return "on" if adult(account) else "under_18"
+
+
 def ensure_for_account(account):
     """Every account has its Talk ID (user, 3 Dec 2026): made with the account — or now, for one from before — so
     people can find it by email or phone. It's disabled until the date of birth says 18+, and its owner agrees to the

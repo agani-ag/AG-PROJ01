@@ -1,0 +1,6 @@
+{# Where this account stands in Talk (pesu.talk_state). Needs `talk` and `talk_id`. Nothing when they never opened Talk. #}
+{% if talk == "on" %}<span class="badge badge-success" title="In Talk: others can find and message them. Talk ID SYNC-{{ talk_id.shown_code }}">{% icon "message-circle" %}Talk</span>
+{% elif talk == "suspended" %}<span class="badge badge-danger" title="Talk ID SYNC-{{ talk_id.shown_code }} was suspended{% if talk_id.ban_reason %}: {{ talk_id.ban_reason }}{% endif %}">{% icon "ban" %}Talk suspended</span>
+{% elif talk == "under_18" %}<span class="badge" title="Opened Talk, but their date of birth says under 18, so their Talk ID is off">{% icon "message-circle" %}Talk off · under 18</span>
+{% elif talk == "no_dob" %}<span class="badge" title="Opened Talk, but their Talk ID stays off until a date of birth is set">{% icon "message-circle" %}Talk off · no date of birth</span>
+{% endif %}

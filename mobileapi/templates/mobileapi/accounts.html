@@ -51,6 +51,11 @@
                 <option value="on" {% if sync_filter == 'on' %}selected{% endif %}>Syncing</option>
                 <option value="off" {% if sync_filter == 'off' %}selected{% endif %}>Not syncing</option>
             </select>
+            <select name="talk" class="input input-sm" style="width:auto" onchange="this.form.submit()" aria-label="Talk">
+                <option value="" {% if not talk_filter %}selected{% endif %}>Any Talk</option>
+                <option value="on" {% if talk_filter == 'on' %}selected{% endif %}>In Talk</option>
+                <option value="off" {% if talk_filter == 'off' %}selected{% endif %}>Not in Talk</option>
+            </select>
             {% if filtered %}<a href="{% url 'mobile_accounts' %}" class="btn btn-ghost btn-sm">{% icon "x" %}Clear</a>{% endif %}
             <noscript><button class="btn btn-sm" type="submit">Apply</button></noscript>
         </form>
@@ -82,6 +87,7 @@
                             {% if a.email %}<a class="contact-dot" href="mailto:{{ a.email }}" title="Send an email to {{ a.email }}" aria-label="Email {{ a.name }}">{% icon "mail" "icon-sm" %}</a>{% endif %}
                             {% if a.phone %}<a class="contact-dot" href="tel:{{ a.phone|tel }}" title="Call {{ a.phone }}" aria-label="Call {{ a.name }}">{% icon "phone" "icon-sm" %}</a>{% endif %}
                             {% if a.username %}<span title="@{{ a.username }}">{% icon "at-sign" "icon-sm" %}</span>{% endif %}
+                            {% if a.age is not None %}<span title="Date of birth {{ a.date_of_birth|date:'d M Y' }}">{% icon "calendar" "icon-sm" %}{{ a.age }} yrs</span>{% endif %}
                             <span class="sr-only">{{ a.phone }} {{ a.username }}</span>
                         </div>
                     </td>
@@ -95,6 +101,7 @@
                     <td data-label="Status">
                         {% if a.is_active %}<span class="badge badge-success"><span class="dot"></span>Active</span>
                         {% else %}<span class="badge badge-danger"><span class="dot"></span>Inactive</span>{% endif %}
+                        {% include "mobileapi/_talk_pill.html" with talk=a.talk talk_id=a.talk_id %}
                     </td>
                     <td data-label="App" data-value="{{ a.app_code }}">
                         {% if a.device_count %}

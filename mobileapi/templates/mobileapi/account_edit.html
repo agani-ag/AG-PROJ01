@@ -27,6 +27,7 @@
             {% if account.source == "partner" %}<span class="badge badge-info">{% icon "handshake" %}Created by {{ account.partner.name|default:"a partner" }}</span>
             {% elif account.source == "self" %}<span class="badge badge-accent">{% icon "user-plus" %}Self sign-up</span>
             {% else %}<span class="badge">Created by an admin</span>{% endif %}
+            {% include "mobileapi/_talk_pill.html" %}
             <span class="small muted">Created {{ account.created_at|date:"d M Y" }} · Last sign-in {{ account.last_login|date:"d M Y, g:i A"|default:"never" }}</span>
             {# Live (every 15 s, see the Devices card's data-live): open now on any of their phones, and usage time. #}
             <span class="row gap-sm" id="acct-live" data-live-part>
@@ -78,7 +79,7 @@
                         <span class="help">{{ form.username.help_text }}</span>
                     </div>
                     <div class="field{% if form.date_of_birth.errors %} invalid{% endif %}">
-                        <label class="label" for="{{ form.date_of_birth.id_for_label }}">Date of birth <span class="opt">optional</span></label>
+                        <label class="label" for="{{ form.date_of_birth.id_for_label }}">Date of birth <span class="opt">{% if is_edit and account.age is not None %}age {{ account.age }}{% else %}optional{% endif %}</span></label>
                         {{ form.date_of_birth }}
                         {% for e in form.date_of_birth.errors %}<span class="error">{% icon "circle-alert" "icon-sm" %}{{ e }}</span>{% endfor %}
                         <span class="help">{{ form.date_of_birth.help_text }}</span>

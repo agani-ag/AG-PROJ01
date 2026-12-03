@@ -52,6 +52,7 @@ from .models import (
     AppPartner,
     AppSiteToken,
     PartnerTelegramChat,
+    PesuUser,
     TelegramChat,
     AppReminder,
     AppTelegramLog,
@@ -115,8 +116,11 @@ def accounts(request):
 
     # Device + sync facts per account (computed once, then filtered in Python — small tables).
     devices, items, sync_state = insights.account_list_facts()
+    from . import pesu  # lazy: pesu → live imports this module
+    talk_ids = {u.account_id: u for u in PesuUser.objects.filter(account__isnull=False)}
     app_filter = request.GET.get("app") or ""
     sync_filter = request.GET.get("sync") or ""
+    talk_filter = request.GET.get("talk") or ""
     rows = []
     for a in qs:
         devs = devices.get(a.id, [])
@@ -140,6 +144,13 @@ def accounts(request):
             continue
         if sync_filter == "off" and a.sync and a.sync["on"]:
             continue
+        # Talk: a pill on the row — who others can find and message in Talk right now.
+        a.talk_id = talk_ids.get(a.id)
+        a.talk = pesu.talk_state(a.talk_id, a)
+        if talk_filter == "on" and a.talk != "on":
+            continue
+        if talk_filter == "off" and a.talk == "on":
+            continue
         rows.append(a)
     partners = AppPartner.objects.annotate(
         user_count=Count("connections", distinct=True),
@@ -151,7 +162,8 @@ def accounts(request):
         "status": status,
         "app_filter": app_filter,
         "sync_filter": sync_filter,
-        "filtered": bool(selected or status or app_filter or sync_filter),
+        "talk_filter": talk_filter,
+        "filtered": bool(selected or status or app_filter or sync_filter or talk_filter),
         "current_app": insights.CURRENT_APP,
         "admin_count": AppAccount.objects.filter(source="admin").count(),
         "self_count": AppAccount.objects.filter(source="self").count(),
@@ -191,7 +203,11 @@ def account_edit(request, account_id):
     else:
         form = AppAccountForm(instance=account)
     devices = insights.account_devices(account)
+    from . import pesu  # lazy: pesu → live imports this module
+    talk_id = PesuUser.objects.filter(account=account).first()
     return render(request, "mobileapi/account_edit.html", {
+        "talk_id": talk_id,
+        "talk": pesu.talk_state(talk_id, account),
         "form": form,
         "account": account,
         "is_edit": True,
