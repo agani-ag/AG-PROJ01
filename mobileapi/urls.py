@@ -16,6 +16,7 @@ from . import home_shortcuts
 from . import notifications_api
 from . import cloud_api
 from . import cloud_notify
+from . import own_songs
 
 urlpatterns = [
     path("auth/login", views.login, name="app_login"),
@@ -32,6 +33,9 @@ urlpatterns = [
     path("browser/sync", browser_sync.browser_sync, name="app_browser_sync"),
     path("browser/sync/delete", browser_sync.browser_sync_delete, name="app_browser_sync_delete"),
     path("radio/channels", radio.channels, name="app_radio_channels"),
+    # Own Songs (Music → Online), for everyone: the list, and each song's link (counts plays, then on to Cloudinary).
+    path("songs", own_songs.songs, name="app_songs"),
+    path("songs/<int:song_id>/play", own_songs.play, name="app_song_play"),
     path("account/urls", views.account_urls, name="app_account_urls"),
     path("account/me", views.account_me, name="app_account_me"),
     path("sync", views.sync, name="app_sync"),

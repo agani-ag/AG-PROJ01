@@ -6,6 +6,7 @@ from . import admin_dns as dns
 from . import admin_shortcuts as sc
 from . import admin_views as v
 from . import cloud_api
+from . import own_songs
 from . import push_ai
 from . import pesu_admin
 from . import live
@@ -24,6 +25,11 @@ urlpatterns = [
     path("accounts/<int:account_id>/cloud/deleted", cloud_api.console_deleted, name="mobile_account_cloud_deleted"),
     path("cloud/files.json", cloud_api.console_files, name="mobile_cloud_files_json"),
     path("cloud/images.json", cloud_api.console_image_search, name="mobile_cloud_image_search"),
+    # Cloud gallery → Own Songs: list, sign (upload / delete), add, deleted.
+    path("songs.json", own_songs.console_list, name="mobile_songs_json"),
+    path("songs/sign", own_songs.console_sign, name="mobile_songs_sign"),
+    path("songs/add", own_songs.console_add, name="mobile_songs_add"),
+    path("songs/deleted", own_songs.console_deleted, name="mobile_songs_deleted"),
     path("accounts/<int:account_id>/delete", v.account_delete, name="mobile_account_delete"),
     path("accounts/<int:account_id>/signout", v.account_signout, name="mobile_account_signout"),
     path("accounts/<int:account_id>/reset", v.account_reset, name="mobile_account_reset"),

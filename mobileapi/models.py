@@ -1904,3 +1904,32 @@ class PesuGroupMessage(models.Model):
 
     def __str__(self):
         return f"{self.group_id} · {self.sender}: {self.text[:40] or self.media_kind}"
+
+
+class OwnSong(models.Model):
+    """One of the admin's own songs (2026-12-05): uploaded in Media → Cloudinary → Own Songs, streamed by every SyncUp
+    phone in Music → Online (signed in or not). The MP3 sits at Cloudinary exactly as uploaded (never re-encoded);
+    its tags were read in the admin's browser at upload. `plays` counts streams started from the beginning — the
+    phones send nothing for it: the server counts the requests for the song's link (own_songs.play)."""
+    public_id = models.CharField(max_length=500, unique=True, help_text="The MP3 at Cloudinary (resource type video)")
+    version = models.CharField(max_length=20, blank=True)
+    url = models.URLField(max_length=1000, help_text="Cloudinary's address of the MP3")
+    bytes = models.BigIntegerField(default=0)
+    cover_public_id = models.CharField(max_length=500, blank=True)
+    cover_url = models.URLField(max_length=1000, blank=True)
+    title = models.CharField(max_length=255)
+    artist = models.CharField(max_length=255, blank=True)
+    album = models.CharField(max_length=255, blank=True)
+    genre = models.CharField(max_length=100, blank=True)
+    year = models.CharField(max_length=10, blank=True)
+    duration_ms = models.PositiveIntegerField(default=0)
+    lyrics = models.CharField(max_length=10, blank=True, help_text='"timed", "plain" or blank')
+    file_name = models.CharField(max_length=255, blank=True)
+    plays = models.PositiveIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+
+    def __str__(self):
+        return f"{self.title} · {self.artist}" if self.artist else self.title

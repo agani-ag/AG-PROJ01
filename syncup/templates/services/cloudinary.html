@@ -40,6 +40,16 @@
   .viewer { display: grid; place-items: center; min-height: 200px; background: #0b0f17; }
   .viewer img { display: block; max-width: 100%; max-height: 70vh; object-fit: contain; }
 
+  /* Own Songs */
+  .song-jobs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+  .song-jobs li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; font-size: 13px; }
+  .song-jobs li .progress { grid-column: 1 / -1; height: 6px; }
+  .song-art { width: 44px; height: 44px; border-radius: 6px; object-fit: cover; display: grid; place-items: center; background: var(--surface-2); color: var(--faint); }
+  .song-art .icon { width: 20px; height: 20px; }
+  .song-table td { vertical-align: middle; }
+  .song-table .song-art-col { width: 60px; }
+  .song-table .t-cell-main, .song-table .t-cell-sub { overflow-wrap: anywhere; }
+
   .top-btn { position: fixed; right: 24px; bottom: calc(24px + env(safe-area-inset-bottom, 0px)); z-index: 25; width: 44px; height: 44px; border-radius: 50%; box-shadow: var(--shadow-lg); }
   @media (max-width: 640px) { .top-btn { right: 16px; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); } }
 </style>
@@ -49,7 +59,7 @@
 <div class="page-head">
     <div class="titles">
         <h1>Cloud gallery</h1>
-        <p class="page-sub">Device backups, notification images and people's Cloud files, stored in Cloudinary</p>
+        <p class="page-sub">Device backups, notification images, people's Cloud files and Own Songs, stored in Cloudinary</p>
     </div>
     <div class="page-actions">
         <button class="btn" type="button" id="selectBtn" aria-pressed="false">{% icon "square-check" %}Select</button>
@@ -88,6 +98,7 @@
                 <option value="device" selected>Devices</option>
                 <option value="account">Accounts</option>
                 <option value="notification">Notifications</option>
+                <option value="song">Own Songs</option>
             </select>
         </div>
         <div class="field" id="deviceField">
@@ -98,7 +109,7 @@
             <label class="label" for="accountFilter">Account</label>
             <select id="accountFilter" class="input"><option value="">All accounts</option></select>
         </div>
-        <div class="field">
+        <div class="field" id="typeField">
             <label class="label" for="rtype">Type</label>
             <select id="rtype" class="input">
                 <option value="image">Images</option>
@@ -123,7 +134,35 @@
     <button class="btn btn-sm btn-danger" type="button" id="bulkDeleteBtn" disabled>{% icon "trash" %}Delete selected</button>
 </div>
 
-<div class="stack" style="gap:12px">
+{# Own Songs (Scope "Own Songs"): the admin's own MP3s, played by every SyncUp phone in Music → Online #}
+<section class="card" id="songsPanel" hidden>
+    <div class="card-head">
+        {% icon "music" %}<h2>Own Songs</h2>
+        <span class="badge badge-accent ml-auto" id="songsBadge">0 songs</span>
+    </div>
+    <div class="card-body stack" style="gap:12px">
+        <div id="songDrop" class="dropzone" role="button" tabindex="0" aria-label="Add songs: drop MP3 files here, or press Enter to browse">
+            {% icon "music" %}
+            <div><b>Drag &amp; drop</b> MP3s here, or <label for="songInput" class="dropzone-browse">browse</label></div>
+            <span class="help">Everyone with SyncUp can play them in Music → Online. Each MP3 goes up exactly as it is (up to 100 MB); its title, artist, album, cover and lyrics come from its own tags.</span>
+            <input type="file" id="songInput" accept=".mp3,audio/mpeg" multiple hidden>
+        </div>
+        <ul id="songJobs" class="song-jobs" hidden></ul>
+        <div id="songStatus" class="status-line small"></div>
+    </div>
+    <div class="table-wrap">
+        <table class="table song-table">
+            <thead><tr>
+                <th class="song-art-col"><span class="sr-only">Cover</span></th><th>Song</th><th>Length</th><th>Lyrics</th>
+                <th class="t-right">Plays</th><th class="t-right">Size</th><th>Added</th><th><span class="sr-only">Actions</span></th>
+            </tr></thead>
+            <tbody id="songRows"></tbody>
+        </table>
+    </div>
+    <div class="table-foot" id="songFoot"></div>
+</section>
+
+<div class="stack" style="gap:12px" id="galleryArea">
     <div class="row-between">
         <div id="status" class="status-line small"></div>
         <span class="badge badge-accent ml-auto" id="countBadge">0 files</span>
@@ -464,6 +503,21 @@ const config = JSON.parse(
   function syncScopeUI() {
     const scope = els.scope.value;
     const accounts = scope === "account";
+    // Own Songs has its own panel: no gallery, Type, Select, Upload or Cloud status there.
+    const own = scope === "song";
+    songEls.panel.hidden = !own;
+    songEls.gallery.hidden = own;
+    songEls.typeField.hidden = own;
+    [els.selectBtn, els.settingsBtn, els.statusBtn].forEach(b => { b.hidden = own; });
+    els.filter.placeholder = own ? "Title, artist, album…" : "Filename…";
+    if (own) {
+      if (selectMode) toggleSelectMode();
+      if (!els.settingsPanel.hidden) toggleUploadPanel();
+      els.accountField.hidden = true;
+      els.deviceField.hidden = true;
+      if (songsLoaded) renderSongs(); else loadSongs();
+      return;
+    }
     els.accountField.hidden = !accounts;
     els.deviceField.hidden = accounts;
     els.deviceFilter.disabled = scope === "notification";
@@ -994,6 +1048,374 @@ const config = JSON.parse(
     else setUpStatus("Upload error: " + escapeHtml(lastError) + "." + hint, "err");
   }
 
+  // ======================================================================== Own Songs (Scope "Own Songs")
+  // The admin's own MP3s for every phone's Music → Online. The browser reads each MP3's tags itself, the server
+  // signs the upload, the MP3 goes to Cloudinary exactly as it is (never re-encoded), its cover beside it as a
+  // picture for the phones' lists, and the server lists the song (Cloudinary's answer is checked there).
+  const songEls = {
+    panel: byId("songsPanel"), badge: byId("songsBadge"), drop: byId("songDrop"), input: byId("songInput"),
+    jobs: byId("songJobs"), status: byId("songStatus"), rows: byId("songRows"), foot: byId("songFoot"),
+    gallery: byId("galleryArea"), typeField: byId("typeField"),
+  };
+  let songs = [], songTotals = { bytes: 0, plays: 0 }, songsLoaded = false, songsBusy = false;
+  const isSongs = () => els.scope.value === "song";
+  const MAX_SONG_BYTES = 100 * 1024 * 1024;   // Cloudinary's largest single upload
+  const COVER_PX = 1000;
+
+  // ---- MP3 tags: ID3v2.2 / 2.3 / 2.4 ----
+  function unsync(b) {   // undo ID3 unsynchronisation: FF 00 → FF
+    const out = new Uint8Array(b.length); let n = 0;
+    for (let i = 0; i < b.length; i++) { out[n++] = b[i]; if (b[i] === 0xFF && b[i + 1] === 0x00) i++; }
+    return out.subarray(0, n);
+  }
+  const syncsafe = (b, o) => ((b[o] & 0x7F) << 21) | ((b[o + 1] & 0x7F) << 14) | ((b[o + 2] & 0x7F) << 7) | (b[o + 3] & 0x7F);
+  const be32 = (b, o) => ((b[o] << 24) >>> 0) + (b[o + 1] << 16) + (b[o + 2] << 8) + b[o + 3];
+  // Where a string in this encoding ends (its terminator), from pos; b.length when it runs to the end.
+  function termAt(b, pos, enc) {
+    if (enc === 1 || enc === 2) {
+      for (let i = pos; i + 1 < b.length; i += 2) if (b[i] === 0 && b[i + 1] === 0) return i;
+      return b.length;
+    }
+    const i = b.indexOf(0, pos);
+    return i < 0 ? b.length : i;
+  }
+  const termLen = enc => (enc === 1 || enc === 2) ? 2 : 1;
+  function decode(enc, b) {
+    let label = "latin1";
+    if (enc === 3) label = "utf-8";
+    else if (enc === 2) label = "utf-16be";
+    else if (enc === 1) {
+      label = "utf-16le";
+      if (b[0] === 0xFE && b[1] === 0xFF) { label = "utf-16be"; b = b.subarray(2); }
+      else if (b[0] === 0xFF && b[1] === 0xFE) b = b.subarray(2);
+    }
+    try { return new TextDecoder(label).decode(b).replace(/^﻿/, ""); } catch (e) { return ""; }
+  }
+  const textOf = d => decode(d[0], d.subarray(1)).split("\u0000").map(x => x.trim()).filter(Boolean).join(", ");
+  // USLT / ULT: encoding, language, description, text.
+  function unsyncedLyrics(d) {
+    const enc = d[0], end = termAt(d, 4, enc);
+    return decode(enc, d.subarray(Math.min(d.length, end + termLen(enc))));
+  }
+  // SYLT / SLT: how many timed lines it has (time format 2 = milliseconds).
+  function syncedLines(d) {
+    const enc = d[0], format = d[4];
+    let pos = termAt(d, 6, enc) + termLen(enc), lines = 0;
+    while (pos < d.length) {
+      const end = termAt(d, pos, enc);
+      if (end + termLen(enc) + 4 > d.length) break;
+      if (end > pos) lines++;
+      pos = end + termLen(enc) + 4;
+    }
+    return format === 2 ? lines : 0;
+  }
+  // APIC (2.3/2.4: encoding, MIME, type, description, data) or PIC (2.2: encoding, 3-letter format, type, …).
+  function picture(d, v22) {
+    const enc = d[0];
+    let pos, mime;
+    if (v22) { mime = /png/i.test(String.fromCharCode(d[1], d[2], d[3])) ? "image/png" : "image/jpeg"; pos = 4; }
+    else { const m = termAt(d, 1, 0); mime = decode(0, d.subarray(1, m)) || "image/jpeg"; pos = m + 1; }
+    const type = d[pos];
+    const start = termAt(d, pos + 1, enc) + termLen(enc);
+    if (!/^image\//i.test(mime)) mime = "image/" + mime.toLowerCase().replace(/^jpg$/, "jpeg");
+    return { type, mime, data: d.subarray(start) };
+  }
+
+  async function readSongTags(file) {
+    const tags = {};
+    const head = new Uint8Array(await file.slice(0, 10).arrayBuffer());
+    if (head[0] !== 0x49 || head[1] !== 0x44 || head[2] !== 0x33) return tags;   // "ID3"
+    const ver = head[3], flags = head[5], size = syncsafe(head, 6);
+    if (ver < 2 || ver > 4) return tags;
+    let b = new Uint8Array(await file.slice(10, 10 + size).arrayBuffer());
+    if ((flags & 0x80) && ver < 4) b = unsync(b);   // 2.4 marks it per frame
+    let pos = 0;
+    if ((flags & 0x40) && ver === 3) pos = be32(b, 0) + 4;
+    if ((flags & 0x40) && ver === 4) pos = syncsafe(b, 0);
+    const v22 = ver === 2, idLen = v22 ? 3 : 4, hdrLen = v22 ? 6 : 10;
+    const NAMES = { TT2: "TIT2", TP1: "TPE1", TP2: "TPE2", TAL: "TALB", TCO: "TCON", TYE: "TYER", TLE: "TLEN", PIC: "APIC", ULT: "USLT", SLT: "SYLT" };
+    const pictures = [];
+    while (pos + hdrLen <= b.length) {
+      let id = String.fromCharCode.apply(null, b.subarray(pos, pos + idLen));
+      if (!/^[A-Z0-9]+$/.test(id)) break;   // padding
+      let fsize = v22 ? (b[pos + 3] << 16) + (b[pos + 4] << 8) + b[pos + 5] : ver === 4 ? syncsafe(b, pos + 4) : be32(b, pos + 4);
+      const f1 = v22 ? 0 : b[pos + 9];
+      let d = b.subarray(pos + hdrLen, pos + hdrLen + fsize);
+      pos += hdrLen + fsize;
+      if (v22) id = NAMES[id] || id;
+      if (ver === 3) {
+        if (f1 & 0xC0) continue;            // compressed / encrypted
+        if (f1 & 0x20) d = d.subarray(1);   // group id
+      } else if (ver === 4) {
+        if (f1 & 0x0C) continue;            // compressed / encrypted
+        if (f1 & 0x40) d = d.subarray(1);   // group id
+        if (f1 & 0x01) d = d.subarray(4);   // data length
+        if ((f1 & 0x02) || (flags & 0x80)) d = unsync(d);
+      }
+      if (!d.length) continue;
+      try {
+        if (id === "TIT2") tags.title = tags.title || textOf(d);
+        else if (id === "TPE1") tags.artist = tags.artist || textOf(d);
+        else if (id === "TPE2") tags.albumArtist = tags.albumArtist || textOf(d);
+        else if (id === "TALB") tags.album = tags.album || textOf(d);
+        else if (id === "TCON") tags.genre = tags.genre || textOf(d).replace(/^\(\d+\)\s*(?=\S)/, "");
+        else if (id === "TYER" || id === "TDRC") tags.year = tags.year || textOf(d).slice(0, 4);
+        else if (id === "TLEN") tags.tlen = parseInt(textOf(d), 10) || 0;
+        else if (id === "APIC") pictures.push(picture(d, v22));
+        else if (id === "USLT") {
+          const text = unsyncedLyrics(d);
+          const stamps = (text.match(/\[\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?\]/g) || []).length;
+          if (stamps >= 2) tags.lyrics = "timed";
+          else if (text.trim() && tags.lyrics !== "timed") tags.lyrics = "plain";
+        } else if (id === "SYLT") {
+          if (syncedLines(d) >= 2) tags.lyrics = "timed";
+        }
+      } catch (e) { /* one odd frame: keep the rest */ }
+    }
+    if (!tags.artist && tags.albumArtist) tags.artist = tags.albumArtist;
+    // The front cover (type 3) if there is one, else the first picture.
+    const pic = pictures.find(p => p.type === 3 && p.data.length) || pictures.find(p => p.data.length);
+    if (pic) tags.picture = pic;
+    return tags;
+  }
+
+  // The song's length from the browser's own player (the tags' TLEN as a fallback).
+  function songLength(file) {
+    return new Promise(resolve => {
+      const a = document.createElement("audio");
+      const url = URL.createObjectURL(file);
+      let done = false;
+      const finish = ms => { if (done) return; done = true; URL.revokeObjectURL(url); a.removeAttribute("src"); resolve(ms); };
+      a.preload = "metadata";
+      a.onloadedmetadata = () => finish(isFinite(a.duration) ? Math.round(a.duration * 1000) : 0);
+      a.onerror = () => finish(0);
+      setTimeout(() => finish(0), 10000);
+      a.src = url;
+    });
+  }
+
+  // The cover as its own picture for the phones' lists: as it is when it's a JPEG up to 1000 px, else made one.
+  async function coverBlob(pic) {
+    const original = new Blob([pic.data], { type: pic.mime });
+    let bmp;
+    try { bmp = await createImageBitmap(original); } catch (e) { return null; }
+    const big = Math.max(bmp.width, bmp.height);
+    if (/jpe?g/i.test(pic.mime) && big <= COVER_PX) { bmp.close(); return original; }
+    const scale = Math.min(1, COVER_PX / big);
+    const c = document.createElement("canvas");
+    c.width = Math.round(bmp.width * scale); c.height = Math.round(bmp.height * scale);
+    c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+    bmp.close();
+    return new Promise(res => c.toBlob(res, "image/jpeg", 0.92));
+  }
+
+  // A signed upload to Cloudinary, with progress.
+  function cloudinaryUpload(signed, file, fileName, onProgress) {
+    return new Promise((resolve, reject) => {
+      const form = new FormData();
+      Object.keys(signed.params).forEach(k => form.append(k, signed.params[k]));
+      form.append("file", file, fileName);
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", signed.url);
+      if (onProgress) xhr.upload.onprogress = e => { if (e.lengthComputable) onProgress(e.loaded / e.total); };
+      xhr.onload = () => {
+        let data = {};
+        try { data = JSON.parse(xhr.responseText); } catch (e) { /* not JSON */ }
+        if (xhr.status >= 200 && xhr.status < 300 && data.public_id) resolve(data);
+        else reject(new Error((data.error && data.error.message) || ("Cloudinary said " + xhr.status)));
+      };
+      xhr.onerror = () => reject(new Error("Couldn't reach Cloudinary — check the internet"));
+      xhr.send(form);
+    });
+  }
+
+  function songJob(file) {
+    const li = document.createElement("li");
+    li.innerHTML = '<span class="truncate"></span><span class="small muted nowrap"></span>' +
+      '<div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="progress-bar"></div></div>';
+    li.firstChild.textContent = file.name;
+    songEls.jobs.prepend(li);
+    songEls.jobs.hidden = false;
+    const note = li.children[1], bar = li.querySelector(".progress-bar"), prog = li.querySelector(".progress");
+    return {
+      say(msg, kind) { note.textContent = msg; note.className = "small nowrap " + (kind === "err" ? "text-danger" : kind === "ok" ? "text-success" : "muted"); },
+      progress(f, state) {
+        const pct = Math.round(Math.max(0, Math.min(1, f)) * 100);
+        bar.style.width = pct + "%"; prog.setAttribute("aria-valuenow", String(pct));
+        bar.className = "progress-bar" + (state ? " " + state : "");
+      },
+    };
+  }
+
+  async function addSong(file) {
+    const job = songJob(file);
+    if (!/\.mp3$/i.test(file.name) && file.type !== "audio/mpeg") { job.say("Not an MP3", "err"); job.progress(1, "danger"); return false; }
+    if (file.size > MAX_SONG_BYTES) { job.say("Over 100 MB", "err"); job.progress(1, "danger"); return false; }
+    if (songs.some(s => s.file_name && s.file_name.toLowerCase() === file.name.toLowerCase())) {
+      job.say("Already there — delete it first to put up a new version", "err"); job.progress(1, "danger"); return false;
+    }
+    try {
+      job.say("Reading tags…");
+      let tags = {};
+      try { tags = await readSongTags(file); } catch (e) { tags = {}; }
+      const length = (await songLength(file)) || tags.tlen || 0;
+      job.say("Uploading…");
+      const sa = await App.fetchJSON(config.songs_sign_url, { method: "POST", body: { action: "upload", kind: "audio", name: file.name } });
+      const audio = await cloudinaryUpload(sa, file, file.name, f => { job.progress(f * 0.92); job.say("Uploading " + Math.round(f * 100) + "%"); });
+      let cover = null, coverNote = "";
+      if (tags.picture) {
+        try {
+          job.say("Cover…");
+          const blob = await coverBlob(tags.picture);
+          if (blob) {
+            const coverName = file.name.replace(/\.mp3$/i, "") + ".jpg";
+            const sc = await App.fetchJSON(config.songs_sign_url, { method: "POST", body: { action: "upload", kind: "cover", name: coverName } });
+            cover = await cloudinaryUpload(sc, blob, coverName);
+          }
+        } catch (e) { coverNote = " (without its cover: " + (e.message || e) + ")"; }
+      }
+      job.progress(0.97);
+      const added = await App.fetchJSON(config.songs_add_url, { method: "POST", body: {
+        audio, cover, file_name: file.name,
+        tags: { title: tags.title || "", artist: tags.artist || "", album: tags.album || "", genre: tags.genre || "",
+                year: tags.year || "", duration_ms: length, lyrics: tags.lyrics || "" },
+      } });
+      songs = [added.song].concat(songs.filter(s => s.id !== added.song.id));
+      songTotals.bytes += added.song.bytes || 0;
+      renderSongs();
+      job.progress(1, coverNote ? "" : "success");
+      job.say("Added" + coverNote, coverNote ? "" : "ok");
+      return true;
+    } catch (e) {
+      let msg = (e.data && e.data.message) || e.message || String(e);
+      if (msg === "Failed to fetch" || /NetworkError/i.test(msg)) msg = "Couldn't reach Cloudinary — check the internet";
+      job.say(msg, "err"); job.progress(1, "danger");
+      return false;
+    }
+  }
+
+  async function addSongs(fileList) {
+    const files = Array.from(fileList || []);
+    if (!files.length) return;
+    if (songsBusy) { statusMarkup(songEls.status, "Wait for the songs going up now to finish.", "err"); return; }
+    if (!songsLoaded) await loadSongs();
+    songsBusy = true;
+    let ok = 0;
+    statusMarkup(songEls.status, SPIN + "Adding " + files.length + " song(s)…");
+    for (const f of files) if (await addSong(f)) ok++;
+    songsBusy = false;
+    const failed = files.length - ok;
+    statusMarkup(songEls.status, "Added " + ok + " song(s)" + (failed ? ", " + failed + " didn't go up — see above." : "."), failed ? "err" : "ok");
+  }
+
+  let songsLoading = null;
+  function loadSongs() {   // one load at a time
+    if (!songsLoading) songsLoading = fetchSongs().finally(() => { songsLoading = null; });
+    return songsLoading;
+  }
+  async function fetchSongs() {
+    statusMarkup(songEls.status, SPIN + "Loading songs…");
+    try {
+      const d = await App.fetchJSON(config.songs_url);
+      songs = d.songs || [];
+      songTotals = { bytes: d.bytes || 0, plays: d.plays || 0 };
+      songsLoaded = true;
+      renderSongs();
+      statusMarkup(songEls.status, "");
+    } catch (e) {
+      statusMarkup(songEls.status, "Couldn't load the songs: " + escapeHtml((e.data && e.data.message) || e.message || String(e)), "err");
+    }
+  }
+
+  function mmss(ms) {
+    const s = Math.round((ms || 0) / 1000);
+    return s ? Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0") : "—";
+  }
+  const smallCover = url => String(url || "").replace("/image/upload/", "/image/upload/c_fill,w_96,h_96,q_auto,f_auto/");
+
+  function renderSongs() {
+    const q = els.filter.value.trim().toLowerCase();
+    const shown = songs.filter(s => !q || [s.title, s.artist, s.album, s.file_name].some(x => String(x || "").toLowerCase().includes(q)));
+    songEls.badge.textContent = songs.length + (songs.length === 1 ? " song" : " songs");
+    songEls.rows.innerHTML = "";
+    if (!shown.length) {
+      songEls.rows.innerHTML = '<tr><td colspan="8"><div class="empty">' + App.icon("music") +
+        (songs.length ? "<b>No songs match the search</b>" : "<b>No songs yet</b><span>Drop MP3s above — they play for everyone in Music → Online.</span>") +
+        "</div></td></tr>";
+    }
+    const LYRICS = { timed: '<span class="badge badge-success">Timed</span>', plain: '<span class="badge badge-info">Plain</span>' };
+    shown.forEach(s => {
+      const tr = document.createElement("tr");
+      const art = s.cover_url
+        ? '<img class="song-art" loading="lazy" alt="" src="' + escapeHtml(smallCover(s.cover_url)) + '">'
+        : '<span class="song-art">' + App.icon("music") + "</span>";
+      const sub = [s.artist, s.album].filter(Boolean).join(" · ");
+      tr.innerHTML = "<td>" + art + "</td>" +
+        '<td><div class="t-cell-main">' + escapeHtml(s.title) + "</div>" +
+        (sub ? '<div class="t-cell-sub">' + escapeHtml(sub) + "</div>" : "") +
+        (s.file_name ? '<div class="t-cell-sub mono">' + escapeHtml(s.file_name) + "</div>" : "") + "</td>" +
+        '<td class="num">' + mmss(s.duration_ms) + "</td>" +
+        "<td>" + (LYRICS[s.lyrics] || '<span class="muted">None</span>') + "</td>" +
+        '<td class="num t-right">' + (s.plays || 0) + "</td>" +
+        '<td class="num t-right nowrap">' + escapeHtml(formatBytes(s.bytes)) + "</td>" +
+        '<td class="nowrap">' + (s.added_ms ? escapeHtml(new Date(s.added_ms).toLocaleDateString()) : "") + "</td>" +
+        '<td class="t-right"></td>';
+      tr.lastChild.appendChild(iconBtn("text-danger", "trash", "Delete " + s.title, () => deleteSong(s)));
+      songEls.rows.appendChild(tr);
+    });
+    songEls.foot.textContent = songs.length
+      ? songs.length + (songs.length === 1 ? " song · " : " songs · ") + formatBytes(songTotals.bytes) + " · " + songTotals.plays +
+        " plays. A play is a phone starting a song from the beginning; replays of a song the phone already keeps aren't counted."
+      : "";
+    songEls.foot.hidden = !songs.length;
+  }
+
+  async function deleteSong(s) {
+    const confirmed = await App.confirm({
+      title: "Delete this song?",
+      text: "“" + s.title + "” is removed from Cloudinary and from every phone's Music → Online. This can't be undone.",
+      confirmText: "Delete", danger: true,
+    });
+    if (!confirmed) return;
+    try {
+      const d = await App.fetchJSON(config.songs_sign_url, { method: "POST", body: { action: "destroy", id: s.id } });
+      for (const [i, req] of (d.destroy || []).entries()) {
+        const form = new FormData();
+        Object.keys(req.params).forEach(k => form.append(k, req.params[k]));
+        try {
+          const res = await fetch(req.url, { method: "POST", body: form });
+          const data = await res.json();
+          if (data.result !== "ok" && data.result !== "not found")
+            throw new Error((data.error && data.error.message) || data.result || ("HTTP " + res.status));
+        } catch (e) {
+          if (i === 0) throw e;   // the MP3 is still there: keep the song listed
+        }
+      }
+      await App.fetchJSON(config.songs_deleted_url, { method: "POST", body: { id: s.id } });
+      songs = songs.filter(x => x.id !== s.id);
+      songTotals.bytes = Math.max(0, songTotals.bytes - (s.bytes || 0));
+      songTotals.plays = Math.max(0, songTotals.plays - (s.plays || 0));
+      renderSongs();
+      App.toast("Deleted.", "success");
+    } catch (e) {
+      App.toast("Delete failed: " + ((e.data && e.data.message) || e.message || String(e)), "error");
+    }
+  }
+
+  songEls.input.addEventListener("change", e => { addSongs(e.target.files); e.target.value = ""; });
+  songEls.drop.addEventListener("click", e => {
+    if (e.target.tagName === "LABEL" || e.target.tagName === "INPUT") return;
+    songEls.input.click();
+  });
+  songEls.drop.addEventListener("keydown", e => {
+    if (e.target === songEls.drop && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); songEls.input.click(); }
+  });
+  ["dragenter", "dragover"].forEach(ev =>
+    songEls.drop.addEventListener(ev, e => { e.preventDefault(); songEls.drop.classList.add("dragover"); }));
+  ["dragleave", "drop"].forEach(ev =>
+    songEls.drop.addEventListener(ev, e => { e.preventDefault(); songEls.drop.classList.remove("dragover"); }));
+  songEls.drop.addEventListener("drop", e => { if (e.dataTransfer) addSongs(e.dataTransfer.files); });
+
   // Header actions
   function cloudStatus() {
     const total = resources.length;
@@ -1012,12 +1434,12 @@ const config = JSON.parse(
 
   // Events
   els.rtype.addEventListener("change", loadImages);
-  els.filter.addEventListener("input", render);
+  els.filter.addEventListener("input", () => { if (isSongs()) renderSongs(); else render(); });
   els.scope.addEventListener("change", () => { syncScopeUI(); render(); });
   els.accountFilter.addEventListener("change", () => { render(); updateUploadTarget(); });
   els.deviceFilter.addEventListener("change", () => { render(); updateUploadTarget(); });
   els.statusBtn.addEventListener("click", cloudStatus);
-  els.refreshBtn.addEventListener("click", loadImages);
+  els.refreshBtn.addEventListener("click", () => { if (isSongs()) loadSongs(); else loadImages(); });
   els.selectBtn.addEventListener("click", toggleSelectMode);
   els.selAllBtn.addEventListener("click", selectAllVisible);
   els.selClearBtn.addEventListener("click", clearSelection);
@@ -1050,6 +1472,11 @@ const config = JSON.parse(
     if (entries[0].isIntersecting && rendered < viewList.length) appendPage();
   }, { rootMargin: "400px" });
   io.observe(els.sentinel);
+
+  // ?scope=song (or another scope) opens on it.
+  const askedScope = new URLSearchParams(location.search).get("scope");
+  if (askedScope && Array.from(els.scope.options).some(o => o.value === askedScope)) els.scope.value = askedScope;
+  if (isSongs()) syncScopeUI();
 
   // Auto-load on page open (cloud name / tag / preset come from the server config above).
   loadImages();

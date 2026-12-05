@@ -19,7 +19,7 @@ from django.conf import settings
 from django.http import JsonResponse
 from django.shortcuts import render
 from django.urls import reverse
-from django.views.decorators.csrf import csrf_exempt
+from django.views.decorators.csrf import csrf_exempt, ensure_csrf_cookie
 from django.views.decorators.http import require_GET, require_POST
 from django.core.serializers.json import DjangoJSONEncoder
 
@@ -30,6 +30,7 @@ from .auth import superuser_required
 # ====================================================================
 @superuser_required
 @require_GET
+@ensure_csrf_cookie  # the page's own POSTs (Own Songs, Accounts) need it even right after sign-in elsewhere
 def cloudinary(request):
     # NOTE: the API secret is NEVER sent to the browser. Signed operations (delete / ZIP)
     # call the server-side `cloud_sign` endpoint instead.
@@ -64,6 +65,11 @@ def _cloud_accounts_config():
         "account_uploaded_url": reverse("mobile_account_cloud_uploaded", args=[0]),
         "account_deleted_url": reverse("mobile_account_cloud_deleted", args=[0]),
         "account_files_url": reverse("mobile_cloud_files_json"),
+        # Own Songs scope (Music → Online in the app).
+        "songs_url": reverse("mobile_songs_json"),
+        "songs_sign_url": reverse("mobile_songs_sign"),
+        "songs_add_url": reverse("mobile_songs_add"),
+        "songs_deleted_url": reverse("mobile_songs_deleted"),
     }
 
 
