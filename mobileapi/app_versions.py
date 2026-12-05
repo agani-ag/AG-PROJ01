@@ -23,6 +23,8 @@ RELEASES = [
                  # TV remote + pointer, Decide / Share over the internet, SYNC codes; native QR scanner
     ("12", 17),  # People: connections, groups, shared lists (Calendar / Shopping / Cycle), assigning, Split ledger,
                  # Talk group chats, Call · Message · WhatsApp reminders; TVs and car screens back (portrait optional)
+    ("13", 18),  # Own Songs: Music → Online (Released / Demos), kept copies, play counts (30 s, offline later),
+                 # new covers / MP3s reach phones; lyrics from the song file; Replace in Cloud
 ]
 
 
