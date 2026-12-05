@@ -339,6 +339,39 @@ def signed_upload(owner_id, folder_abs, name, mime):
 _SEARCH_RESERVED = set('!(){}[]*^~?:\\=&><" ')
 
 
+def same_kind(resource_type, public_id, name, mime):
+    """A replacement must be the same kind of file (user, 5 Dec 2026: Replace keeps the name and link): Cloudinary
+    keeps one resource type per file — a picture for a picture, a video or sound for a video or sound — and a raw
+    file's id ends with its extension, so that must match too."""
+    if kind_of(mime, name) != resource_type:
+        return False
+    if resource_type == "raw":
+        return _stem_ext(public_id)[1] == _stem_ext(name)[1]
+    return True
+
+
+KIND_WORDS = {"image": "a picture", "video": "a video or sound", "raw": "a file of the same type"}
+
+
+def other_kind_error(resource_type):
+    return _err("other_kind", f"Replace it with {KIND_WORDS.get(resource_type, 'the same kind of file')}.", 400)
+
+
+def signed_replace(resource_type, public_id, tags, asset_folder=None):
+    """The signed Cloudinary upload of a new file OVER an existing one: same public id (so the same link), its
+    folder and tags kept; overwrite, and invalidate so Cloudinary's copies around the world show the new one."""
+    key, secret = keys()
+    params = {"public_id": public_id, "overwrite": "true", "invalidate": "true",
+              "timestamp": str(int(time.time())), "tags": tags or ""}
+    if folder_mode() == "dynamic" and asset_folder:
+        params["asset_folder"] = asset_folder
+    params = {k: v for k, v in params.items() if v not in (None, "")}
+    return {
+        "url": f"https://api.cloudinary.com/v1_1/{cloud_name()}/{resource_type}/upload", "resource_type": resource_type,
+        "public_id": public_id, "params": {**params, "signature": sign(params, secret), "api_key": key},
+    }
+
+
 def search_url(root, now=None):
     """A signed Cloudinary "cacheable search URL" for every file in `root` and its subfolders. The phone reads it
     from Cloudinary itself, so files put there outside SyncUp (Cloudinary's own website) show too. The signature is
@@ -511,6 +544,8 @@ def sign_request(request):
     {"action": "upload", "folder": "Trips", "name": "IMG_1.jpg", "mime": "image/jpeg", "bytes": 123}
     {"action": "destroy", "public_id": "...", "resource_type": "image"}
     {"action": "rename", "public_id": "...", "resource_type": "image", "name": "Beach.jpg"}
+    {"action": "replace", "public_id": "...", "resource_type": "image", "name": "new.png", "mime": "image/png"} — a new
+    file over this one: same name, link, folder and tags (then `uploaded` with the result and the file's own name).
     Answer: {"url": <Cloudinary API address>, "params": {... "signature", "api_key"}} — the phone posts the
     params (and the file) to the url. Only for files in the account's own folder ("path" for Everything)."""
     refused = _gate(request)
@@ -530,7 +565,7 @@ def sign_request(request):
         owner, folder_abs = target
         return JsonResponse(signed_upload(owner, folder_abs, body.get("name"), body.get("mime")))
 
-    if action in ("destroy", "rename"):
+    if action in ("destroy", "rename", "replace"):
         rtype = body.get("resource_type")
         pid = str(body.get("public_id") or "")
         f = CloudFile.objects.filter(resource_type=rtype, public_id=pid).first()
@@ -538,6 +573,10 @@ def sign_request(request):
             return _err("not_found", "That file isn't in your folder.", 404)
         if action == "destroy":
             return JsonResponse(signed_destroy(f))
+        if action == "replace":
+            if not same_kind(rtype, f.public_id, body.get("name"), body.get("mime")):
+                return other_kind_error(rtype)
+            return JsonResponse({**signed_replace(rtype, f.public_id, tags_for(f.owner_id), f.folder), "name": f.name})
         name = str(body.get("name") or "").strip()[:255]
         if not name:
             return _err("bad_name", "Type a name.", 400)

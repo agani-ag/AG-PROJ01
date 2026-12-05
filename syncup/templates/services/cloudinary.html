@@ -49,6 +49,9 @@
   .song-table td { vertical-align: middle; }
   .song-table .song-art-col { width: 60px; }
   .song-table .t-cell-main, .song-table .t-cell-sub { overflow-wrap: anywhere; }
+  .song-table td:first-child { min-width: 60px; }
+  .song-table td:nth-child(2) { min-width: 170px; }  /* the song's name stays readable beside the listening columns */
+  .song-table .song-actions { flex-wrap: wrap; width: 68px; margin-left: auto; }  /* four buttons, two by two */
   .song-table .song-actions { display: flex; justify-content: flex-end; gap: 2px; }
   .song-fields { display: flex; flex-wrap: wrap; gap: 12px; }
   .song-fields .field { width: 260px; max-width: 100%; }
@@ -168,7 +171,7 @@
         <div id="songDrop" class="dropzone" role="button" tabindex="0" aria-label="Add songs: drop MP3 files here, or press Enter to browse">
             {% icon "music" %}
             <div><b>Drag &amp; drop</b> MP3s here, or <label for="songInput" class="dropzone-browse">browse</label></div>
-            <span class="help">Everyone with SyncUp can play them in Music → Online. Each MP3 goes up exactly as it is (up to 100 MB); its title, artist, album, cover and lyrics come from its own tags.</span>
+            <span class="help">Everyone with SyncUp can play them in Music → Online. Each MP3 goes up exactly as it is (up to 100 MB); its title, artist, album, cover and lyrics come from its own tags. A new version of a song, or a new cover: use the buttons on its row.</span>
             <input type="file" id="songInput" accept=".mp3,audio/mpeg" multiple hidden>
         </div>
         <ul id="songJobs" class="song-jobs" hidden></ul>
@@ -182,7 +185,7 @@
                 <th class="t-right nowrap" title="Plays today and the 6 days before">7 days</th>
                 <th class="t-right" title="Phones that have played it — each phone counted once">Listeners</th>
                 <th class="t-right" title="Plays that reached the end of the song">Finished</th>
-                <th class="t-right">Size</th><th>Added</th><th><span class="sr-only">Actions</span></th>
+                <th>Added</th><th><span class="sr-only">Actions</span></th>
             </tr></thead>
             <tbody id="songRows"></tbody>
         </table>
@@ -634,6 +637,7 @@ const config = JSON.parse(
     btns.appendChild(iconBtn("", "eye", "View", () => openView(full, r.public_id)));
     btns.appendChild(iconBtn("", "download", "Download", () => downloadImage(r)));
     btns.appendChild(iconBtn("", "info", "Info", () => showInfo(r)));
+    btns.appendChild(iconBtn("", "upload", "Replace", () => replaceResource(r)));
     btns.appendChild(iconBtn("text-danger", "trash", "Delete", () => deleteImage(r)));
 
     tile.appendChild(imgWrap); tile.appendChild(body); tile.appendChild(btns);
@@ -881,6 +885,50 @@ const config = JSON.parse(
     const i = resources.indexOf(r);
     if (i >= 0) resources.splice(i, 1);
     selected.delete(r.public_id);
+  }
+
+  // Pick one file (null when nothing was picked).
+  function pickFile(accept) {
+    return new Promise(resolve => {
+      const input = document.createElement("input");
+      input.type = "file";
+      if (accept) input.accept = accept;
+      input.addEventListener("change", () => resolve((input.files && input.files[0]) || null), { once: true });
+      input.addEventListener("cancel", () => resolve(null), { once: true });
+      input.click();
+    });
+  }
+
+  // Replace (every scope): a new file over this one — the same name and link, its folder and tags kept, Cloudinary's
+  // copies refreshed. The server looks the file up at Cloudinary and signs the upload; a person's Cloud file is then
+  // re-listed for their app with its own name. A picture for a picture, a video or sound for a video or sound.
+  const REPLACE_ACCEPT = { image: "image/*", video: "video/*,audio/*" };
+  async function replaceResource(r) {
+    const rtype = r.resource_type || els.rtype.value || "image";
+    const ext = ((r.public_id || "").match(/\.([A-Za-z0-9]+)$/) || [])[1] || "";
+    const file = await pickFile(rtype === "raw" ? (ext ? "." + ext : "") : REPLACE_ACCEPT[rtype]);
+    if (!file) return;
+    const fname = r.name || ((r.public_id || "").split("/").pop() + (r.format ? ("." + r.format) : ""));
+    setStatus(SPIN + "Replacing " + escapeHtml(fname) + "…");
+    try {
+      const signed = await App.fetchJSON(config.replace_sign_url, {
+        method: "POST", body: { public_id: r.public_id, resource_type: rtype, name: file.name, mime: file.type } });
+      const data = await cloudinaryUpload(signed, file, file.name,
+        f => setStatus(SPIN + "Replacing " + escapeHtml(fname) + " " + Math.round(f * 100) + "%"));
+      const acct = r._scope === "account" ? accountOf(r) : "";
+      if (acct) {
+        await App.fetchJSON(accountUrl(config.account_uploaded_url, acct), { method: "POST", body: { result: data, name: fname } });
+      }
+      Object.assign(r, { version: data.version, format: data.format, bytes: data.bytes, width: data.width, height: data.height });
+      render();
+      setStatus("Replaced " + escapeHtml(fname) + ": same name and link, new file.", "ok");
+      App.toast("Replaced.", "success");
+    } catch (e) {
+      let msg = (e.data && e.data.message) || e.message || String(e);
+      if (msg === "Failed to fetch" || /NetworkError/i.test(msg)) msg = "Couldn't reach Cloudinary — check the internet";
+      setStatus("Replace failed: " + escapeHtml(msg), "err");
+      App.toast("Replace failed: " + msg, "error");
+    }
   }
 
   async function deleteImage(r) {
@@ -1289,7 +1337,7 @@ const config = JSON.parse(
     if (!/\.mp3$/i.test(file.name) && file.type !== "audio/mpeg") { job.say("Not an MP3", "err"); job.progress(1, "danger"); return false; }
     if (file.size > MAX_SONG_BYTES) { job.say("Over 100 MB", "err"); job.progress(1, "danger"); return false; }
     if (songs.some(s => s.file_name && s.file_name.toLowerCase() === file.name.toLowerCase())) {
-      job.say("Already there — delete it first to put up a new version", "err"); job.progress(1, "danger"); return false;
+      job.say("Already there — use Replace on its row to put up a new version", "err"); job.progress(1, "danger"); return false;
     }
     try {
       job.say("Reading tags…");
@@ -1393,7 +1441,7 @@ const config = JSON.parse(
     songEls.badge.textContent = songs.length + (songs.length === 1 ? " song" : " songs");
     songEls.rows.innerHTML = "";
     if (!shown.length) {
-      songEls.rows.innerHTML = '<tr><td colspan="12"><div class="empty">' + App.icon("music") +
+      songEls.rows.innerHTML = '<tr><td colspan="11"><div class="empty">' + App.icon("music") +
         (songs.length ? "<b>No songs match the search</b>" : "<b>No songs yet</b><span>Drop MP3s above — they play for everyone in Music → Online.</span>") +
         "</div></td></tr>";
     }
@@ -1408,7 +1456,8 @@ const config = JSON.parse(
       tr.innerHTML = "<td>" + art + "</td>" +
         '<td><div class="t-cell-main">' + escapeHtml(s.title) + "</div>" +
         (sub ? '<div class="t-cell-sub">' + escapeHtml(sub) + "</div>" : "") +
-        (s.file_name ? '<div class="t-cell-sub mono">' + escapeHtml(s.file_name) + "</div>" : "") + "</td>" +
+        '<div class="t-cell-sub"><span class="mono">' + escapeHtml(s.file_name || "") + "</span>" +
+        (s.file_name ? " · " : "") + escapeHtml(formatBytes(s.bytes)) + "</div></td>" +
         "<td>" + (SET_BADGE[s.set] || SET_BADGE.released) + "</td>" +
         '<td class="num">' + mmss(s.duration_ms) + "</td>" +
         "<td>" + (LYRICS[s.lyrics] || '<span class="muted">None</span>') + "</td>" +
@@ -1417,11 +1466,12 @@ const config = JSON.parse(
         '<td class="num t-right">' + (s.listeners || 0) + "</td>" +
         '<td class="num t-right nowrap"' + (s.plays ? ' title="' + (s.finished || 0) + " of " + s.plays + ' plays"' : "") + ">" +
         (finishedPct(s) === null ? '<span class="muted">—</span>' : finishedPct(s) + "%") + "</td>" +
-        '<td class="num t-right nowrap">' + escapeHtml(formatBytes(s.bytes)) + "</td>" +
         '<td class="nowrap">' + (s.added_ms ? escapeHtml(new Date(s.added_ms).toLocaleDateString()) : "") + "</td>" +
         '<td><div class="song-actions"></div></td>';
       const other = s.set === "demos" ? "released" : "demos";
       const actions = tr.querySelector(".song-actions");
+      actions.appendChild(iconBtn("", "image-up", "Change the cover of " + s.title, () => changeSongCover(s)));
+      actions.appendChild(iconBtn("", "upload", "Replace the MP3 of " + s.title + " (a new version: same song, plays kept)", () => replaceSongMp3(s)));
       actions.appendChild(iconBtn("", "arrow-left-right", "Move " + s.title + " to " + SET_NAMES[other], () => moveSong(s, other)));
       actions.appendChild(iconBtn("text-danger", "trash", "Delete " + s.title, () => deleteSong(s)));
       songEls.rows.appendChild(tr);
@@ -1435,6 +1485,85 @@ const config = JSON.parse(
         "Finished: plays that reached the end."
       : "";
     songEls.foot.hidden = !songs.length;
+  }
+
+  // Replace MP3: a new version of the song (a new mix) over its MP3 — the same song, link, set and listening numbers;
+  // its tags are read again, and its cover follows the new MP3's own picture when it has one. Phones play the new
+  // version and replace the copy they keep when they're online.
+  async function replaceSongMp3(s) {
+    if (songsBusy) { statusMarkup(songEls.status, "Wait for the songs going up now to finish.", "err"); return; }
+    const file = await pickFile(".mp3,audio/mpeg");
+    if (!file) return;
+    const job = songJob(file);
+    if (!/\.mp3$/i.test(file.name) && file.type !== "audio/mpeg") { job.say("Not an MP3", "err"); job.progress(1, "danger"); return; }
+    if (file.size > MAX_SONG_BYTES) { job.say("Over 100 MB", "err"); job.progress(1, "danger"); return; }
+    songsBusy = true;
+    try {
+      job.say("Reading tags…");
+      let tags = {};
+      try { tags = await readSongTags(file); } catch (e) { tags = {}; }
+      const length = (await songLength(file)) || tags.tlen || 0;
+      const sa = await App.fetchJSON(config.songs_sign_url, { method: "POST", body: { action: "replace", id: s.id, kind: "audio" } });
+      const audio = await cloudinaryUpload(sa, file, file.name, f => { job.progress(f * 0.9); job.say("Uploading " + Math.round(f * 100) + "%"); });
+      let cover = null, coverNote = "";
+      if (tags.picture) {
+        try {
+          job.say("Cover…");
+          const blob = await coverBlob(tags.picture);
+          if (blob) {
+            const coverName = file.name.replace(/\.mp3$/i, "") + ".jpg";
+            const sc = await App.fetchJSON(config.songs_sign_url, { method: "POST", body: { action: "replace", id: s.id, kind: "cover", name: coverName } });
+            cover = await cloudinaryUpload(sc, blob, coverName);
+          }
+        } catch (e) { coverNote = " (cover kept: " + (e.message || e) + ")"; }
+      }
+      job.progress(0.97);
+      const d = await App.fetchJSON(config.songs_replace_url, { method: "POST", body: {
+        id: s.id, audio, cover, file_name: file.name,
+        tags: { title: tags.title || "", artist: tags.artist || "", album: tags.album || "", genre: tags.genre || "",
+                year: tags.year || "", duration_ms: length, lyrics: tags.lyrics || "" },
+      } });
+      songs = songs.map(x => x.id === s.id ? d.song : x);
+      songTotals.bytes = Math.max(0, songTotals.bytes + (d.song.bytes || 0) - (s.bytes || 0));
+      renderSongs();
+      job.progress(1, coverNote ? "" : "success");
+      job.say("Replaced “" + s.title + "” — plays kept" + coverNote, coverNote ? "" : "ok");
+    } catch (e) {
+      let msg = (e.data && e.data.message) || e.message || String(e);
+      if (msg === "Failed to fetch" || /NetworkError/i.test(msg)) msg = "Couldn't reach Cloudinary — check the internet";
+      job.say(msg, "err"); job.progress(1, "danger");
+    } finally {
+      songsBusy = false;
+    }
+  }
+
+  // Change cover: a new picture for the song's album art (made a JPEG up to 1000 px), over its cover. Phones show it
+  // the next time they load the list (and keep it for offline).
+  async function changeSongCover(s) {
+    if (songsBusy) { statusMarkup(songEls.status, "Wait for the songs going up now to finish.", "err"); return; }
+    const file = await pickFile("image/*");
+    if (!file) return;
+    const job = songJob(file);
+    songsBusy = true;
+    try {
+      job.say("Preparing…");
+      const blob = await coverBlob({ data: new Uint8Array(await file.arrayBuffer()), mime: file.type || "image/jpeg" });
+      if (!blob) throw new Error("That picture can't be read");
+      const coverName = (s.file_name || s.title || "cover").replace(/\.mp3$/i, "") + ".jpg";
+      const sc = await App.fetchJSON(config.songs_sign_url, { method: "POST", body: { action: "replace", id: s.id, kind: "cover", name: coverName } });
+      const cover = await cloudinaryUpload(sc, blob, coverName, f => { job.progress(f * 0.9); job.say("Uploading " + Math.round(f * 100) + "%"); });
+      const d = await App.fetchJSON(config.songs_replace_url, { method: "POST", body: { id: s.id, cover } });
+      songs = songs.map(x => x.id === s.id ? d.song : x);
+      renderSongs();
+      job.progress(1, "success");
+      job.say("New cover for “" + s.title + "”", "ok");
+    } catch (e) {
+      let msg = (e.data && e.data.message) || e.message || String(e);
+      if (msg === "Failed to fetch" || /NetworkError/i.test(msg)) msg = "Couldn't reach Cloudinary — check the internet";
+      job.say(msg, "err"); job.progress(1, "danger");
+    } finally {
+      songsBusy = false;
+    }
   }
 
   // Released ⇄ Demos: moved at Cloudinary too (its folder and tag); the link and its plays stay.

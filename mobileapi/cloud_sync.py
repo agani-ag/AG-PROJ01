@@ -42,6 +42,14 @@ def cloudinary_post(path, body):
     return r.json()
 
 
+def cloudinary_get(path):
+    """Cloudinary's Admin API (GET) with the API key — kept apart for the tests like [cloudinary_post]."""
+    key, secret = keys()
+    r = requests.get(f"https://api.cloudinary.com/v1_1/{cloud_name()}/{path}", auth=(key, secret), timeout=(5, 15))
+    r.raise_for_status()
+    return r.json()
+
+
 def search_folder(root):
     """Every file in `root` and its subfolders, as Cloudinary has them: (files, complete). complete is False when
     there were more than PAGES pages (then nothing is taken off the list)."""

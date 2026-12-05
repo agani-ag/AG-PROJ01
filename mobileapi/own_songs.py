@@ -15,6 +15,9 @@
   (songs/released, songs/demos) and tag, so they're told apart there too; the public id (and so the link) never
   changes. Move (the admin page) moves a song at Cloudinary and here; a song moved or deleted on Cloudinary's
   website is caught up with when the admin opens Own Songs ([sync_sets]).
+- Replace (user, 5 Dec 2026): a new MP3 over a song's MP3 (a new mix: same song, link, set and listening numbers;
+  its tags read again) or a new cover. Both go up over the same public id; the phones see the new cover's address
+  and the MP3's new `version`, and replace the copy they keep when they're online.
 """
 import logging
 import os
@@ -89,6 +92,8 @@ def song_dict(request, s):
         "duration_ms": s.duration_ms,
         "lyrics": s.lyrics,
         "set": s.song_set,
+        # Cloudinary's version of the MP3: a phone keeps a played song per version, so a replaced MP3 is fetched again.
+        "version": s.version,
         "cover_url": s.cover_url,
         "play_url": request.build_absolute_uri(reverse("app_song_play", args=[s.id])),
         "added_ms": int(s.created_at.timestamp() * 1000) if s.created_at else 0,
@@ -313,7 +318,9 @@ def _signed_destroy(resource_type, public_id):
 def console_sign(request):
     """The browser's signed request — it then talks to Cloudinary itself (the secret never leaves the server).
     {"action": "upload", "kind": "audio" | "cover", "name": "song.mp3", "set": "released" | "demos"} or
-    {"action": "destroy", "id": 12} (the song's MP3 and cover)."""
+    {"action": "destroy", "id": 12} (the song's MP3 and cover) or
+    {"action": "replace", "id": 12, "kind": "audio" | "cover", "name": "new.jpg"} (over the song's own; then
+    songs/replace)."""
     body = json_body(request) or {}
     action = body.get("action")
     if action == "upload":
@@ -325,6 +332,18 @@ def console_sign(request):
         if kind == "cover":
             return JsonResponse(_signed_upload("image", covers_folder(), body.get("name") or "cover"))
         return cloud_api._err("bad_kind", "Upload a song or its cover.", 400)
+    if action == "replace":
+        s = OwnSong.objects.filter(pk=_int(body.get("id"))).first()
+        if not s:
+            return cloud_api._err("not_found", "That song isn't there any more.", 404)
+        kind = body.get("kind")
+        if kind == "audio":
+            return JsonResponse(cloud_api.signed_replace("video", s.public_id, set_tags(s.song_set), set_folder(s.song_set)))
+        if kind == "cover":
+            if s.cover_public_id:
+                return JsonResponse(cloud_api.signed_replace("image", s.cover_public_id, SONG_TAG, covers_folder()))
+            return JsonResponse(_signed_upload("image", covers_folder(), body.get("name") or "cover"))  # its first
+        return cloud_api._err("bad_kind", "Replace the song or its cover.", 400)
     if action == "destroy":
         s = OwnSong.objects.filter(pk=_int(body.get("id"))).first()
         if not s:
@@ -386,6 +405,46 @@ def console_add(request):
             "song_set": _set(body.get("set")),
         },
     )
+    return JsonResponse({"ok": True, "song": console_dict(request, s)})
+
+
+@require_http_methods(["POST"])
+@cloud_api._console
+def console_replace(request):
+    """The browser put a new MP3 and/or cover over a song's own (signed by console_sign "replace"). The song stays the
+    same — its id, link, set and listening numbers. {"id": 12, "audio": <Cloudinary's answer> | null,
+    "cover": <answer> | null, "file_name": "new.mp3", "tags": {...} (the new MP3's, as for console_add)}"""
+    body = json_body(request) or {}
+    s = OwnSong.objects.filter(pk=_int(body.get("id"))).first()
+    if not s:
+        return cloud_api._err("not_found", "That song isn't there any more.", 404)
+    if not body.get("audio") and not body.get("cover"):
+        return cloud_api._err("bad_request", "Nothing was replaced.", 400)
+    if body.get("audio"):
+        audio = _checked(body.get("audio"), "video", songs_folder())
+        if audio is None or audio["public_id"] != s.public_id:
+            return cloud_api._err("bad_result", "That isn't this song's MP3.", 400)
+        tags = body.get("tags") if isinstance(body.get("tags"), dict) else {}
+        s.version = str(audio.get("version") or "")[:20]
+        s.url = str(audio.get("secure_url") or audio.get("url") or s.url)[:1000]
+        s.bytes = _int(audio.get("bytes"))
+        # What the new file says; what it doesn't say stays as it was (the lyrics are whatever it carries).
+        s.title = _text(tags.get("title"), 255) or s.title
+        s.artist = _text(tags.get("artist"), 255) or s.artist
+        s.album = _text(tags.get("album"), 255) or s.album
+        s.genre = _text(tags.get("genre"), 100) or s.genre
+        s.year = _text(tags.get("year"), 10) or s.year
+        s.duration_ms = _int(tags.get("duration_ms")) or int(float(audio.get("duration") or 0) * 1000) or s.duration_ms
+        s.lyrics = tags.get("lyrics") if tags.get("lyrics") in LYRICS_KINDS else ""
+        file_name = _text(os.path.basename(str(body.get("file_name") or "").replace("\\", "/")), 255)
+        s.file_name = file_name or s.file_name
+    if body.get("cover"):
+        cover = _checked(body.get("cover"), "image", covers_folder())
+        if cover is None or (s.cover_public_id and cover["public_id"] != s.cover_public_id):
+            return cloud_api._err("bad_cover", "That isn't this song's cover.", 400)
+        s.cover_public_id = cover["public_id"]
+        s.cover_url = str(cover.get("secure_url") or cover.get("url") or "")[:1000]
+    s.save()
     return JsonResponse({"ok": True, "song": console_dict(request, s)})
 
 

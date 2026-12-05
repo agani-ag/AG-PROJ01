@@ -71,6 +71,9 @@ def _cloud_accounts_config():
         "songs_add_url": reverse("mobile_songs_add"),
         "songs_deleted_url": reverse("mobile_songs_deleted"),
         "songs_move_url": reverse("mobile_songs_move"),
+        "songs_replace_url": reverse("mobile_songs_replace"),
+        # Replace in every scope (a new file over an existing one).
+        "replace_sign_url": reverse("mobile_cloud_replace"),
     }
 
 
