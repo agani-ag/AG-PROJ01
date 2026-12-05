@@ -50,7 +50,8 @@
   .song-table .song-art-col { width: 60px; }
   .song-table .t-cell-main, .song-table .t-cell-sub { overflow-wrap: anywhere; }
   .song-table .song-actions { display: flex; justify-content: flex-end; gap: 2px; }
-  .song-set-field { max-width: 260px; }
+  .song-fields { display: flex; flex-wrap: wrap; gap: 12px; }
+  .song-fields .field { width: 260px; max-width: 100%; }
 
   .top-btn { position: fixed; right: 24px; bottom: calc(24px + env(safe-area-inset-bottom, 0px)); z-index: 25; width: 44px; height: 44px; border-radius: 50%; box-shadow: var(--shadow-lg); }
   @media (max-width: 640px) { .top-btn { right: 16px; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); } }
@@ -143,13 +144,26 @@
         <span class="badge badge-accent ml-auto" id="songsBadge">0 songs</span>
     </div>
     <div class="card-body stack" style="gap:12px">
-        <div class="field song-set-field">
-            <label class="label" for="songSet">Add to</label>
-            <select id="songSet" class="input">
-                <option value="released" selected>Released</option>
-                <option value="demos">Demos</option>
-            </select>
-            <span class="help" id="songSetHelp"></span>
+        <div class="song-fields">
+            <div class="field">
+                <label class="label" for="songSet">Add to</label>
+                <select id="songSet" class="input">
+                    <option value="released" selected>Released</option>
+                    <option value="demos">Demos</option>
+                </select>
+                <span class="help" id="songSetHelp"></span>
+            </div>
+            <div class="field">
+                <label class="label" for="songOrder">Order</label>
+                <select id="songOrder" class="input">
+                    <option value="new" selected>Newest first</option>
+                    <option value="plays">Most played</option>
+                    <option value="week">Most played in the last 7 days</option>
+                    <option value="listeners">Most listeners</option>
+                    <option value="finished">Most finished (%)</option>
+                </select>
+                <span class="help">Which songs people listen to most.</span>
+            </div>
         </div>
         <div id="songDrop" class="dropzone" role="button" tabindex="0" aria-label="Add songs: drop MP3 files here, or press Enter to browse">
             {% icon "music" %}
@@ -164,7 +178,11 @@
         <table class="table song-table">
             <thead><tr>
                 <th class="song-art-col"><span class="sr-only">Cover</span></th><th>Song</th><th>Set</th><th>Length</th><th>Lyrics</th>
-                <th class="t-right">Plays</th><th class="t-right">Size</th><th>Added</th><th><span class="sr-only">Actions</span></th>
+                <th class="t-right" title="Every listen of 30 seconds or more (or the whole song if it's shorter), replays and offline plays included">Plays</th>
+                <th class="t-right nowrap" title="Plays today and the 6 days before">7 days</th>
+                <th class="t-right" title="Phones that have played it — each phone counted once">Listeners</th>
+                <th class="t-right" title="Plays that reached the end of the song">Finished</th>
+                <th class="t-right">Size</th><th>Added</th><th><span class="sr-only">Actions</span></th>
             </tr></thead>
             <tbody id="songRows"></tbody>
         </table>
@@ -1064,10 +1082,10 @@ const config = JSON.parse(
   // picture for the phones' lists, and the server lists the song (Cloudinary's answer is checked there).
   const songEls = {
     panel: byId("songsPanel"), badge: byId("songsBadge"), drop: byId("songDrop"), input: byId("songInput"),
-    jobs: byId("songJobs"), status: byId("songStatus"), rows: byId("songRows"), foot: byId("songFoot"),
+    jobs: byId("songJobs"), status: byId("songStatus"), rows: byId("songRows"), foot: byId("songFoot"), order: byId("songOrder"),
     gallery: byId("galleryArea"), typeField: byId("typeField"), set: byId("songSet"), setHelp: byId("songSetHelp"),
   };
-  let songs = [], songTotals = { bytes: 0, plays: 0 }, songsLoaded = false, songsBusy = false;
+  let songs = [], songTotals = { bytes: 0, plays: 0, week: 0 }, songsLoaded = false, songsBusy = false;
   // Released and Demos: each its own folder at Cloudinary (songFolders, from the server).
   const SET_NAMES = { released: "Released", demos: "Demos" };
   let songFolders = {};
@@ -1076,6 +1094,7 @@ const config = JSON.parse(
     songEls.setHelp.innerHTML = f ? 'Cloudinary folder <span class="mono">' + escapeHtml(f) + "</span>" : "";
   }
   songEls.set.addEventListener("change", showSetHelp);
+  songEls.order.addEventListener("change", () => { if (songsLoaded) renderSongs(); });
   const isSongs = () => els.scope.value === "song";
   const MAX_SONG_BYTES = 100 * 1024 * 1024;   // Cloudinary's largest single upload
   const COVER_PX = 1000;
@@ -1338,7 +1357,7 @@ const config = JSON.parse(
     try {
       const d = await App.fetchJSON(config.songs_url);
       songs = d.songs || [];
-      songTotals = { bytes: d.bytes || 0, plays: d.plays || 0 };
+      songTotals = { bytes: d.bytes || 0, plays: d.plays || 0, week: d.week || 0 };
       songFolders = d.folders || {};
       songsLoaded = true;
       showSetHelp();
@@ -1357,13 +1376,24 @@ const config = JSON.parse(
   }
   const smallCover = url => String(url || "").replace("/image/upload/", "/image/upload/c_fill,w_96,h_96,q_auto,f_auto/");
 
+  // Finished as a share of the plays (null with no plays yet).
+  const finishedPct = s => s.plays ? Math.min(100, Math.round(100 * (s.finished || 0) / s.plays)) : null;
+  const SONG_ORDER = {
+    plays: s => s.plays || 0,
+    week: s => s.week || 0,
+    listeners: s => s.listeners || 0,
+    finished: s => finishedPct(s) ?? -1,
+  };
+
   function renderSongs() {
     const q = els.filter.value.trim().toLowerCase();
     const shown = songs.filter(s => !q || [s.title, s.artist, s.album, s.file_name].some(x => String(x || "").toLowerCase().includes(q)));
+    const by = SONG_ORDER[songEls.order.value];   // newest first is the list's own order
+    if (by) shown.sort((a, b) => by(b) - by(a) || (b.plays || 0) - (a.plays || 0));
     songEls.badge.textContent = songs.length + (songs.length === 1 ? " song" : " songs");
     songEls.rows.innerHTML = "";
     if (!shown.length) {
-      songEls.rows.innerHTML = '<tr><td colspan="9"><div class="empty">' + App.icon("music") +
+      songEls.rows.innerHTML = '<tr><td colspan="12"><div class="empty">' + App.icon("music") +
         (songs.length ? "<b>No songs match the search</b>" : "<b>No songs yet</b><span>Drop MP3s above — they play for everyone in Music → Online.</span>") +
         "</div></td></tr>";
     }
@@ -1383,6 +1413,10 @@ const config = JSON.parse(
         '<td class="num">' + mmss(s.duration_ms) + "</td>" +
         "<td>" + (LYRICS[s.lyrics] || '<span class="muted">None</span>') + "</td>" +
         '<td class="num t-right">' + (s.plays || 0) + "</td>" +
+        '<td class="num t-right">' + (s.week || 0) + "</td>" +
+        '<td class="num t-right">' + (s.listeners || 0) + "</td>" +
+        '<td class="num t-right nowrap"' + (s.plays ? ' title="' + (s.finished || 0) + " of " + s.plays + ' plays"' : "") + ">" +
+        (finishedPct(s) === null ? '<span class="muted">—</span>' : finishedPct(s) + "%") + "</td>" +
         '<td class="num t-right nowrap">' + escapeHtml(formatBytes(s.bytes)) + "</td>" +
         '<td class="nowrap">' + (s.added_ms ? escapeHtml(new Date(s.added_ms).toLocaleDateString()) : "") + "</td>" +
         '<td><div class="song-actions"></div></td>';
@@ -1395,8 +1429,10 @@ const config = JSON.parse(
     const count = name => songs.filter(x => (x.set || "released") === name).length;
     songEls.foot.textContent = songs.length
       ? count("released") + " released · " + count("demos") + (count("demos") === 1 ? " demo · " : " demos · ") +
-        formatBytes(songTotals.bytes) + " · " + songTotals.plays +
-        " plays. A play is a phone starting a song from the beginning; replays of a song the phone already keeps aren't counted."
+        formatBytes(songTotals.bytes) + " · " + songTotals.plays + (songTotals.plays === 1 ? " play" : " plays") +
+        " (" + songTotals.week + " in the last 7 days). A play is 30 seconds listened (or the whole song if it's shorter), every time — " +
+        "replays and offline plays too (sent when the phone is back online). Listeners: phones that played it, each counted once. " +
+        "Finished: plays that reached the end."
       : "";
     songEls.foot.hidden = !songs.length;
   }
@@ -1438,6 +1474,7 @@ const config = JSON.parse(
       songs = songs.filter(x => x.id !== s.id);
       songTotals.bytes = Math.max(0, songTotals.bytes - (s.bytes || 0));
       songTotals.plays = Math.max(0, songTotals.plays - (s.plays || 0));
+      songTotals.week = Math.max(0, songTotals.week - (s.week || 0));
       renderSongs();
       App.toast("Deleted.", "success");
     } catch (e) {

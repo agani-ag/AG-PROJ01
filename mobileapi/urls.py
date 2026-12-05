@@ -33,8 +33,9 @@ urlpatterns = [
     path("browser/sync", browser_sync.browser_sync, name="app_browser_sync"),
     path("browser/sync/delete", browser_sync.browser_sync_delete, name="app_browser_sync_delete"),
     path("radio/channels", radio.channels, name="app_radio_channels"),
-    # Own Songs (Music → Online), for everyone: the list, and each song's link (counts plays, then on to Cloudinary).
+    # Own Songs (Music → Online), for everyone: the list, each song's link (on to Cloudinary) and the phones' play reports.
     path("songs", own_songs.songs, name="app_songs"),
+    path("songs/played", own_songs.played, name="app_songs_played"),
     path("songs/<int:song_id>/play", own_songs.play, name="app_song_play"),
     path("account/urls", views.account_urls, name="app_account_urls"),
     path("account/me", views.account_me, name="app_account_me"),

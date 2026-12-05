@@ -1,5 +1,5 @@
-"""Own Songs (Music → Online): the phones' list and play link (with its play count), and the Cloud gallery's
-sign / add / delete. Made-up Cloudinary settings — nothing here talks to Cloudinary.
+"""Own Songs (Music → Online): the phones' list, play link and play reports (the listening counts), and the Cloud
+gallery's sign / add / delete / move. Made-up Cloudinary settings — nothing here talks to Cloudinary.
 Run: python manage.py test mobileapi.tests_own_songs"""
 import json
 from datetime import timedelta
@@ -11,7 +11,7 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 
 from . import own_songs
-from .models import OwnSong
+from .models import OwnSong, OwnSongDay
 from .tests_cloud_api import CLOUD, SECRET, cloudinary_result, expected_signature
 
 
@@ -40,19 +40,90 @@ class PhonesTests(TestCase):
         self.assertNotIn("plays", got[0])
         self.assertNotIn("public_id", got[0])
 
-    def test_play_goes_on_to_cloudinary_and_counts_only_from_the_start(self):
+    def test_play_goes_on_to_cloudinary_and_counts_nothing(self):
         s = song("Count")
         r = self.client.get(f"/app/v1/songs/{s.id}/play")
         self.assertEqual(r.status_code, 302)
         self.assertEqual(r["Location"], s.url)
         self.assertEqual(r["Cache-Control"], "no-store")
-        self.client.get(f"/app/v1/songs/{s.id}/play", HTTP_RANGE="bytes=0-")
-        self.client.get(f"/app/v1/songs/{s.id}/play", HTTP_RANGE="bytes=0-1023")
-        # A seek, the rest of a half-kept song, a HEAD: not plays.
-        self.client.get(f"/app/v1/songs/{s.id}/play", HTTP_RANGE="bytes=524288-")
         self.client.head(f"/app/v1/songs/{s.id}/play")
         s.refresh_from_db()
-        self.assertEqual(s.plays, 3)
+        self.assertEqual(s.plays, 0)  # plays come from the phones' reports
+
+
+@override_settings(**CLOUD)
+class PlayedTests(TestCase):
+    def setUp(self):
+        cache.clear()  # the per-address limit
+
+    def report(self, plays, **extra):
+        return self.client.post("/app/v1/songs/played", json.dumps({"plays": plays}), content_type="application/json", **extra)
+
+    def test_reports_count_plays_listeners_and_finishes(self):
+        a, b = song("A"), song("B")
+        now = int(timezone.now().timestamp() * 1000)
+        r = self.report([
+            {"song": a.id, "kind": "play", "first": True, "at": now},
+            {"song": a.id, "kind": "finish", "at": now},
+            {"song": a.id, "kind": "play", "first": False, "at": now},  # a replay from the kept copy
+            {"song": b.id, "kind": "play", "first": True, "at": now},
+        ])  # no sign-in, no phone ID
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json()["counted"], 4)
+        a.refresh_from_db()
+        b.refresh_from_db()
+        self.assertEqual((a.plays, a.listeners, a.finished), (2, 1, 1))
+        self.assertEqual((b.plays, b.listeners, b.finished), (1, 1, 0))
+        day = OwnSongDay.objects.get(song=a)
+        self.assertEqual((day.day, day.plays, day.listeners, day.finished), (timezone.localdate(), 2, 1, 1))
+
+    def test_offline_plays_land_on_the_day_they_were_heard(self):
+        a = song("A")
+        three_days_ago = timezone.now() - timedelta(days=3)
+        self.report([{"song": a.id, "kind": "play", "first": True, "at": int(three_days_ago.timestamp() * 1000)}])
+        self.report([{"song": a.id, "kind": "play", "at": int(timezone.now().timestamp() * 1000)}])
+        days = dict(OwnSongDay.objects.filter(song=a).values_list("day", "plays"))
+        self.assertEqual(days, {timezone.localtime(three_days_ago).date(): 1, timezone.localdate(): 1})
+
+    def test_a_phone_clock_thats_off_counts_today(self):
+        a = song("A")
+        in_a_year = timezone.now() + timedelta(days=365)
+        self.report([
+            {"song": a.id, "kind": "play", "at": int(in_a_year.timestamp() * 1000)},
+            {"song": a.id, "kind": "play", "at": 5},  # 1970
+            {"song": a.id, "kind": "play", "at": "soon"},
+            {"song": a.id, "kind": "play"},
+        ])
+        self.assertEqual(list(OwnSongDay.objects.filter(song=a).values_list("day", "plays")), [(timezone.localdate(), 4)])
+
+    def test_gone_songs_and_odd_reports_are_skipped_but_answered(self):
+        a = song("A")
+        r = self.report([
+            {"song": 999, "kind": "play", "first": True},  # deleted since
+            {"song": a.id, "kind": "skip"},
+            {"song": a.id, "kind": "play", "first": "yes"},  # only true is a first play
+            "play",
+            {"kind": "play"},
+        ])
+        self.assertEqual(r.status_code, 200)  # the phone forgets them
+        a.refresh_from_db()
+        self.assertEqual((a.plays, a.listeners, a.finished), (1, 0, 0))
+
+    def test_bad_requests(self):
+        self.assertEqual(self.report("lots").status_code, 400)
+        self.assertEqual(self.report([{"song": 1, "kind": "play"}] * (own_songs.PLAYED_MAX + 1)).status_code, 400)
+        self.assertEqual(self.client.get("/app/v1/songs/played").status_code, 405)
+
+    def test_one_address_is_limited(self):
+        a = song("A")
+        with mock.patch.object(own_songs, "PLAYED_PER_HOUR", 2):
+            self.assertEqual(self.report([{"song": a.id, "kind": "play"}]).status_code, 200)
+            self.assertEqual(self.report([{"song": a.id, "kind": "play"}]).status_code, 200)
+            self.assertEqual(self.report([{"song": a.id, "kind": "play"}]).status_code, 429)
+            # Another address isn't.
+            self.assertEqual(self.report([{"song": a.id, "kind": "play"}], REMOTE_ADDR="10.0.0.9").status_code, 200)
+        a.refresh_from_db()
+        self.assertEqual(a.plays, 3)
 
     def test_a_gone_song_is_a_404(self):
         r = self.client.get("/app/v1/songs/999/play")
@@ -166,13 +237,21 @@ class ConsoleTests(TestCase):
         self.assertEqual(self.post("songs/sign", {"action": "destroy", "id": s.id}).status_code, 404)
 
     def test_console_list_has_plays_and_totals(self):
-        song("One", bytes=1000, plays=4)
+        one = song("One", bytes=1000, plays=4, listeners=2, finished=3)
         song("Two", bytes=500, plays=1, song_set="demos")
+        today = timezone.localdate()
+        OwnSongDay.objects.create(song=one, day=today, plays=2)
+        OwnSongDay.objects.create(song=one, day=today - timedelta(days=6), plays=1)
+        OwnSongDay.objects.create(song=one, day=today - timedelta(days=7), plays=1)  # not in the last 7 days
         r = self.client.get("/mobile/songs.json").json()
         self.assertEqual((r["bytes"], r["plays"], r["folder"]), (1500, 5, "syncup/songs"))
         self.assertEqual(sorted(s["plays"] for s in r["songs"]), [1, 4])
         self.assertEqual(r["sets"]["released"], {"songs": 1, "bytes": 1000, "plays": 4})
         self.assertEqual(r["sets"]["demos"], {"songs": 1, "bytes": 500, "plays": 1})
+        got = {x["title"]: x for x in r["songs"]}
+        self.assertEqual((got["One"]["week"], got["One"]["listeners"], got["One"]["finished"]), (3, 2, 3))
+        self.assertEqual(got["Two"]["week"], 0)
+        self.assertEqual(r["week"], 3)
         self.assertEqual(r["folders"], {"released": "syncup/songs/released", "demos": "syncup/songs/demos"})
         self.assertEqual(r["checked"], "unreachable")  # Cloudinary can't be reached in tests: nothing changed
         self.assertEqual(OwnSong.objects.count(), 2)

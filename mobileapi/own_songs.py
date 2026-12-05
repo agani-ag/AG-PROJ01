@@ -5,9 +5,12 @@
   re-encoded), and reports Cloudinary's answer here — its signature is checked, so only real uploads into the songs
   folder are listed. The cover goes up beside it as a small picture for the phones' song lists.
 - Phones list the songs (`songs`, no sign-in) and play each through its link here (`songs/<id>/play`), which sends
-  them on to Cloudinary. A request for a song from its start adds 1 to its plays. That's the whole count: phones
-  send nothing about listening, and nothing about who asked is kept (Play's Data safety form is unchanged).
-  A phone replaying a song it already keeps doesn't ask again, so replays aren't counted.
+  them on to Cloudinary.
+- Listening counts (user, 2026-12-05: "which songs perform"): the phones report each play (`songs/played`) — a play
+  is 30 s listened (or the whole song if it's shorter), replays from the copy the phone keeps and offline plays too
+  (those are sent when the phone is back online, with when they were heard). A report carries only the song,
+  whether it's the first play on that phone (→ listeners) and whether it reached the end (→ finished): no account,
+  no phone ID, nothing about the caller kept. Play's Data safety: App activity → App interactions (declared already).
 - Two sets (user, 5 Dec 2026): Released and Demos, both for everyone. At Cloudinary each set is its own folder
   (songs/released, songs/demos) and tag, so they're told apart there too; the public id (and so the link) never
   changes. Move (the admin page) moves a song at Cloudinary and here; a song moved or deleted on Cloudinary's
@@ -16,18 +19,22 @@
 import logging
 import os
 import time
-from datetime import timedelta
+from collections import defaultdict
+from datetime import datetime, timedelta, timezone as dt_timezone
 
 from django.core.cache import cache
+from django.db import transaction
 from django.db.models import F, Sum
 from django.utils import timezone
 from django.http import HttpResponseRedirect, JsonResponse
 from django.urls import reverse
+from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 
 from . import cloud_api, cloud_sync
 from .auth import json_body
-from .models import OwnSong
+from .models import OwnSong, OwnSongDay
+from .views import _client_ip, _rate_limited
 
 logger = logging.getLogger(__name__)
 
@@ -95,31 +102,88 @@ def songs(request):
     return JsonResponse({"songs": [song_dict(request, s) for s in OwnSong.objects.all()]})
 
 
-def from_start(request):
-    """The request is for the song from its first byte: no Range, or one starting at 0. A seek further on (or the
-    rest of a song the phone half-kept) asks from later on, and isn't another play."""
-    r = request.headers.get("Range", "").replace(" ", "").lower()
-    return not r or r.startswith("bytes=0-")
-
-
 @require_http_methods(["GET", "HEAD"])
 def play(request, song_id):
-    """The song's link: on to the MP3 at Cloudinary, counting a play when it's asked for from the start."""
+    """The song's link: on to the MP3 at Cloudinary (plays are counted from the phones' reports, [played])."""
     s = OwnSong.objects.filter(pk=song_id).only("id", "url").first()
     if not s:
         return cloud_api._err("not_found", "That song isn't there any more.", 404)
-    if request.method == "GET" and from_start(request):
-        OwnSong.objects.filter(pk=s.pk).update(plays=F("plays") + 1)
     response = HttpResponseRedirect(s.url)
-    response["Cache-Control"] = "no-store"  # every play comes back here, or it isn't counted
+    response["Cache-Control"] = "no-store"  # always asked again: a song replaced at Cloudinary has a new address
     return response
 
 
+PLAYED_MAX = 500  # reports in one request (a phone back online sends what it kept, in batches of this)
+PLAYED_PER_HOUR = 120  # requests per address an hour — phones on one mobile network share an address
+PLAYED_OLDEST = timedelta(days=60)
+PLAYED_KINDS = ("play", "finish")
+
+
+def _heard_on(at, now):
+    """The day a play was heard (the server's time zone), from the phone's clock — today when that's missing or off."""
+    try:
+        when = datetime.fromtimestamp(int(at) / 1000, tz=dt_timezone.utc)
+    except (TypeError, ValueError, OverflowError, OSError):
+        when = now
+    if when > now + timedelta(minutes=10) or when < now - PLAYED_OLDEST:
+        when = now
+    return timezone.localtime(when).date()
+
+
+@csrf_exempt
+@require_http_methods(["POST"])
+def played(request):
+    """Phones report listening. {"plays": [{"song": 12, "kind": "play" | "finish", "first": true, "at": <ms>}, …]}
+    "play" = 30 s listened (or the whole song if shorter); "first" = the first play on that phone; "finish" = a
+    counted play that reached the end; "at" = when (offline plays come later). Reports for songs that are gone, or
+    that don't make sense, are skipped — the phone forgets every report once this answers 200."""
+    if _rate_limited(f"own_songs_played:{_client_ip(request)}", PLAYED_PER_HOUR, 3600):
+        return cloud_api._err("rate_limited", "Too many reports — try again later.", 429)
+    body = json_body(request) or {}
+    items = body.get("plays")
+    if not isinstance(items, list) or len(items) > PLAYED_MAX:
+        return cloud_api._err("bad_request", f"Send up to {PLAYED_MAX} plays.", 400)
+    items = [it for it in items if isinstance(it, dict) and it.get("kind") in PLAYED_KINDS]
+    known = set(OwnSong.objects.filter(pk__in={_int(it.get("song")) for it in items}).values_list("pk", flat=True))
+    now = timezone.now()
+    counts = defaultdict(lambda: [0, 0, 0])  # (song, day) → plays, listeners, finished
+    for it in items:
+        song_id = _int(it.get("song"))
+        if song_id not in known:
+            continue
+        c = counts[(song_id, _heard_on(it.get("at"), now))]
+        if it["kind"] == "play":
+            c[0] += 1
+            c[1] += 1 if it.get("first") is True else 0
+        else:
+            c[2] += 1
+    with transaction.atomic():
+        for (song_id, day), (plays, listeners, finished) in counts.items():
+            add = {"plays": F("plays") + plays, "listeners": F("listeners") + listeners, "finished": F("finished") + finished}
+            OwnSong.objects.filter(pk=song_id).update(**add)
+            row, _ = OwnSongDay.objects.get_or_create(song_id=song_id, day=day)
+            OwnSongDay.objects.filter(pk=row.pk).update(**add)
+    return JsonResponse({"ok": True, "counted": sum(c[0] + c[2] for c in counts.values())})  # reports used
+
+
+def week_plays():
+    """Each song's plays in the last 7 days (today and the 6 before): {song id: plays}."""
+    since = timezone.localdate() - timedelta(days=6)
+    rows = OwnSongDay.objects.filter(day__gte=since).values("song").annotate(n=Sum("plays")).values_list("song", "n")
+    return {song: n or 0 for song, n in rows}
+
+
 # --------------------------------------------------------------------------- admin console (Cloud gallery)
-def console_dict(request, s):
+def console_dict(request, s, week=None):
+    """A song for the admin page: with its listening (plays, last 7 days, listeners, finished) and file."""
+    if week is None:
+        week = week_plays()
     return {
         **song_dict(request, s),
         "plays": s.plays,
+        "week": week.get(s.id, 0),
+        "listeners": s.listeners,
+        "finished": s.finished,
         "bytes": s.bytes,
         "file_name": s.file_name,
         "url": s.url,
@@ -134,17 +198,19 @@ def console_list(request):
     up with Cloudinary."""
     checked = sync_sets()
     qs = OwnSong.objects.all()
+    week = week_plays()
     totals = qs.aggregate(bytes=Sum("bytes"), plays=Sum("plays"))
     sets = {}
     for name in SETS:
         t = qs.filter(song_set=name).aggregate(bytes=Sum("bytes"), plays=Sum("plays"))
         sets[name] = {"songs": qs.filter(song_set=name).count(), "bytes": t["bytes"] or 0, "plays": t["plays"] or 0}
     return JsonResponse({
-        "songs": [console_dict(request, s) for s in qs],
+        "songs": [console_dict(request, s, week) for s in qs],
         "folder": songs_folder(),
         "folders": {name: set_folder(name) for name in SETS},
         "bytes": totals["bytes"] or 0,
         "plays": totals["plays"] or 0,
+        "week": sum(week.values()),
         "sets": sets,
         "checked": checked,
     })

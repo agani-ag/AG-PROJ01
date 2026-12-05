@@ -1909,8 +1909,8 @@ class PesuGroupMessage(models.Model):
 class OwnSong(models.Model):
     """One of the admin's own songs (2026-12-05): uploaded in Media → Cloudinary → Own Songs, streamed by every SyncUp
     phone in Music → Online (signed in or not). The MP3 sits at Cloudinary exactly as uploaded (never re-encoded);
-    its tags were read in the admin's browser at upload. `plays` counts streams started from the beginning — the
-    phones send nothing for it: the server counts the requests for the song's link (own_songs.play)."""
+    its tags were read in the admin's browser at upload. The listening counts come from the phones' reports
+    (own_songs.played): no account, no phone ID — just the song, "first time on this phone" and "reached the end"."""
     public_id = models.CharField(max_length=500, unique=True, help_text="The MP3 at Cloudinary (resource type video)")
     version = models.CharField(max_length=20, blank=True)
     url = models.URLField(max_length=1000, help_text="Cloudinary's address of the MP3")
@@ -1929,7 +1929,12 @@ class OwnSong(models.Model):
     # with Move, or on Cloudinary's website (the Own Songs page catches up, own_songs.sync_sets).
     song_set = models.CharField(max_length=10, default="released", db_index=True,
                                 choices=[("released", "Released"), ("demos", "Demos")])
+    # Listening (user, 2026-12-05), from the phones: a play = 30 s listened (or the whole song if it's shorter), every
+    # time, offline ones too (sent when back online); listeners = phones that played it (each counted once);
+    # finished = plays that reached the end. Per day in OwnSongDay.
     plays = models.PositiveIntegerField(default=0)
+    listeners = models.PositiveIntegerField(default=0)
+    finished = models.PositiveIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -1937,3 +1942,19 @@ class OwnSong(models.Model):
 
     def __str__(self):
         return f"{self.title} · {self.artist}" if self.artist else self.title
+
+
+class OwnSongDay(models.Model):
+    """One own song's listening on one day (the server's time zone; offline plays land on the day they were heard)."""
+    song = models.ForeignKey(OwnSong, on_delete=models.CASCADE, related_name="days")
+    day = models.DateField()
+    plays = models.PositiveIntegerField(default=0)
+    listeners = models.PositiveIntegerField(default=0)
+    finished = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["song", "day"], name="own_song_day_unique")]
+        ordering = ["-day"]
+
+    def __str__(self):
+        return f"{self.song_id} · {self.day}: {self.plays}"
