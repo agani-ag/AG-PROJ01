@@ -1925,6 +1925,10 @@ class OwnSong(models.Model):
     duration_ms = models.PositiveIntegerField(default=0)
     lyrics = models.CharField(max_length=10, blank=True, help_text='"timed", "plain" or blank')
     file_name = models.CharField(max_length=255, blank=True)
+    # Released or Demos (2026-12-05): its Cloudinary folder is songs/released or songs/demos; the admin moves it
+    # with Move, or on Cloudinary's website (the Own Songs page catches up, own_songs.sync_sets).
+    song_set = models.CharField(max_length=10, default="released", db_index=True,
+                                choices=[("released", "Released"), ("demos", "Demos")])
     plays = models.PositiveIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)
 

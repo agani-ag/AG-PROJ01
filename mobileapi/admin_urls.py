@@ -30,6 +30,7 @@ urlpatterns = [
     path("songs/sign", own_songs.console_sign, name="mobile_songs_sign"),
     path("songs/add", own_songs.console_add, name="mobile_songs_add"),
     path("songs/deleted", own_songs.console_deleted, name="mobile_songs_deleted"),
+    path("songs/move", own_songs.console_move, name="mobile_songs_move"),
     path("accounts/<int:account_id>/delete", v.account_delete, name="mobile_account_delete"),
     path("accounts/<int:account_id>/signout", v.account_signout, name="mobile_account_signout"),
     path("accounts/<int:account_id>/reset", v.account_reset, name="mobile_account_reset"),

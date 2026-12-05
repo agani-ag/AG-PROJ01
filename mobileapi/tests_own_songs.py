@@ -2,10 +2,15 @@
 sign / add / delete. Made-up Cloudinary settings — nothing here talks to Cloudinary.
 Run: python manage.py test mobileapi.tests_own_songs"""
 import json
+from datetime import timedelta
+from unittest import mock
 
 from django.contrib.auth import get_user_model
+from django.core.cache import cache
 from django.test import TestCase, override_settings
+from django.utils import timezone
 
+from . import own_songs
 from .models import OwnSong
 from .tests_cloud_api import CLOUD, SECRET, cloudinary_result, expected_signature
 
@@ -30,6 +35,7 @@ class PhonesTests(TestCase):
         self.assertEqual(got[0]["cover_url"], "https://res.cloudinary.com/demo-cloud/image/upload/c.jpg")
         self.assertEqual(got[1]["lyrics"], "timed")
         self.assertEqual(got[1]["duration_ms"], 175000)
+        self.assertEqual(got[1]["set"], "released")
         # Phones don't get the counts or where the file sits.
         self.assertNotIn("plays", got[0])
         self.assertNotIn("public_id", got[0])
@@ -59,6 +65,11 @@ class ConsoleTests(TestCase):
     def setUp(self):
         self.admin = get_user_model().objects.create_superuser("boss", "boss@example.org", "pw")
         self.client.force_login(self.admin)
+        cache.clear()  # the once-a-minute catch-up
+        # Never the real Cloudinary: its Admin API (search, update) is answered here, or unreachable.
+        self.cloudinary = mock.patch("mobileapi.cloud_sync.cloudinary_post", side_effect=OSError("no network in tests"))
+        self.cloudinary_post = self.cloudinary.start()
+        self.addCleanup(self.cloudinary.stop)
 
     def post(self, url, body):
         return self.client.post("/mobile/" + url, json.dumps(body), content_type="application/json")
@@ -77,10 +88,14 @@ class ConsoleTests(TestCase):
         self.assertTrue(r["public_id"].startswith("syncup/songs/notification_nee_"))
         p = dict(r["params"])
         self.assertEqual(p.pop("api_key"), "111")
-        self.assertEqual(p["tags"], "syncup_song")
-        self.assertEqual(p["asset_folder"], "syncup/songs")
+        self.assertEqual(p["tags"], "syncup_song,syncup_song_released")
+        self.assertEqual(p["asset_folder"], "syncup/songs/released")
         sig = p.pop("signature")
         self.assertEqual(sig, expected_signature(p))
+        demo = self.post("songs/sign", {"action": "upload", "kind": "audio", "name": "x.mp3", "set": "demos"}).json()
+        self.assertTrue(demo["public_id"].startswith("syncup/songs/x_"))  # the link doesn't name the set
+        self.assertEqual(demo["params"]["asset_folder"], "syncup/songs/demos")
+        self.assertEqual(demo["params"]["tags"], "syncup_song,syncup_song_demos")
 
         c = self.post("songs/sign", {"action": "upload", "kind": "cover", "name": "notification_nee.jpg"}).json()
         self.assertEqual(c["resource_type"], "image")
@@ -108,6 +123,12 @@ class ConsoleTests(TestCase):
         self.post("songs/add", {"audio": audio, "tags": {"title": "Renamed"}})
         self.assertEqual(OwnSong.objects.count(), 1)
         self.assertEqual(OwnSong.objects.get().title, "Renamed")
+
+    def test_add_puts_it_in_its_set(self):
+        self.post("songs/add", {"audio": cloudinary_result("syncup/songs/d_a1b2c3", resource_type="video"), "set": "demos"})
+        self.post("songs/add", {"audio": cloudinary_result("syncup/songs/e_a1b2c3", resource_type="video"), "set": "other"})
+        self.assertEqual(dict(OwnSong.objects.values_list("public_id", "song_set")),
+                         {"syncup/songs/d_a1b2c3": "demos", "syncup/songs/e_a1b2c3": "released"})
 
     def test_add_without_tags_uses_the_file_name_and_cloudinarys_length(self):
         audio = cloudinary_result("syncup/songs/plain_a1b2c3", resource_type="video", duration=61.5)
@@ -146,7 +167,61 @@ class ConsoleTests(TestCase):
 
     def test_console_list_has_plays_and_totals(self):
         song("One", bytes=1000, plays=4)
-        song("Two", bytes=500, plays=1)
+        song("Two", bytes=500, plays=1, song_set="demos")
         r = self.client.get("/mobile/songs.json").json()
         self.assertEqual((r["bytes"], r["plays"], r["folder"]), (1500, 5, "syncup/songs"))
         self.assertEqual(sorted(s["plays"] for s in r["songs"]), [1, 4])
+        self.assertEqual(r["sets"]["released"], {"songs": 1, "bytes": 1000, "plays": 4})
+        self.assertEqual(r["sets"]["demos"], {"songs": 1, "bytes": 500, "plays": 1})
+        self.assertEqual(r["folders"], {"released": "syncup/songs/released", "demos": "syncup/songs/demos"})
+        self.assertEqual(r["checked"], "unreachable")  # Cloudinary can't be reached in tests: nothing changed
+        self.assertEqual(OwnSong.objects.count(), 2)
+
+    def test_move_goes_to_cloudinary_first(self):
+        s = song("Mover")
+        self.cloudinary_post.side_effect = None
+        self.cloudinary_post.return_value = {"public_id": s.public_id}
+        r = self.post("songs/move", {"id": s.id, "set": "demos"})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json()["song"]["set"], "demos")
+        self.cloudinary_post.assert_called_once_with(
+            f"resources/video/upload/{s.public_id}",
+            {"asset_folder": "syncup/songs/demos", "tags": "syncup_song,syncup_song_demos"})
+        s.refresh_from_db()
+        self.assertEqual((s.song_set, s.plays), ("demos", 0))
+        self.assertEqual(self.post("songs/move", {"id": s.id, "set": "elsewhere"}).status_code, 400)
+
+    def test_move_that_cloudinary_refuses_changes_nothing(self):
+        s = song("Stuck")
+        r = self.post("songs/move", {"id": s.id, "set": "demos"})
+        self.assertEqual(r.status_code, 502)
+        s.refresh_from_db()
+        self.assertEqual(s.song_set, "released")
+
+    def test_catch_up_follows_cloudinarys_folders(self):
+        old = timezone.now() - timedelta(hours=1)
+        moved = song("Moved")
+        gone = song("Gone")
+        fresh = song("Fresh")
+        stays = song("Stays")
+        OwnSong.objects.filter(pk__in=[moved.pk, gone.pk, stays.pk]).update(created_at=old)
+        found = [
+            {"public_id": moved.public_id, "resource_type": "video", "asset_folder": "syncup/songs/demos"},
+            {"public_id": stays.public_id, "resource_type": "video", "asset_folder": "syncup/songs/released"},
+            {"public_id": "syncup/songs/covers/c", "resource_type": "image", "asset_folder": "syncup/songs/covers"},
+        ]
+        self.cloudinary_post.side_effect = None
+        with mock.patch("mobileapi.cloud_sync.search_folder", return_value=(found, True)) as search:
+            self.assertEqual(own_songs.sync_sets(), "checked")
+            search.assert_called_once_with("syncup/songs")
+            self.assertEqual(own_songs.sync_sets(), "recent")  # once a minute
+        sets = dict(OwnSong.objects.values_list("title", "song_set"))
+        self.assertEqual(sets, {"Moved": "demos", "Fresh": "released", "Stays": "released"})  # "Gone" left; "Fresh" is too new to judge
+        self.cloudinary_post.assert_called_once_with(  # the moved song's tag follows its folder
+            f"resources/video/upload/{moved.public_id}", {"asset_folder": "syncup/songs/demos", "tags": "syncup_song,syncup_song_demos"})
+
+    def test_catch_up_with_a_partial_answer_takes_nothing_off(self):
+        s = song("Kept")
+        OwnSong.objects.filter(pk=s.pk).update(created_at=timezone.now() - timedelta(hours=1))
+        self.assertEqual(own_songs.apply_sets([], complete=False), 0)
+        self.assertTrue(OwnSong.objects.filter(pk=s.pk).exists())

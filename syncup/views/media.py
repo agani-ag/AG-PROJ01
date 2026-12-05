@@ -70,6 +70,7 @@ def _cloud_accounts_config():
         "songs_sign_url": reverse("mobile_songs_sign"),
         "songs_add_url": reverse("mobile_songs_add"),
         "songs_deleted_url": reverse("mobile_songs_deleted"),
+        "songs_move_url": reverse("mobile_songs_move"),
     }
 
 
