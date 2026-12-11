@@ -6,6 +6,7 @@ from . import chat_api
 from . import pesu
 from . import people
 from . import talk_groups
+from . import talk_more
 from . import live
 from . import drops
 from . import radio
@@ -78,6 +79,10 @@ urlpatterns = [
     path("pesu/chats", pesu.chats, name="app_pesu_chats"),
     path("pesu/chats/start", pesu.start_chat, name="app_pesu_start_chat"),
     path("pesu/find", pesu.find, name="app_pesu_find"),
+    path("pesu/forward", talk_more.forward, name="app_pesu_forward"),
+    path("pesu/search", talk_more.search, name="app_pesu_search"),
+    path("pesu/chats/<int:chat_id>/search", talk_more.chat_search, name="app_pesu_chat_search"),
+    path("pesu/groups/<int:group_id>/search", talk_more.group_search, name="app_pesu_group_search"),
     path("pesu/chats/<int:chat_id>", pesu.chat_thread, name="app_pesu_thread"),
     path("pesu/chats/<int:chat_id>/send", pesu.send, name="app_pesu_send"),
     path("pesu/chats/<int:chat_id>/messages/<int:message_id>/<str:action>", pesu.message_change,

@@ -179,7 +179,9 @@ def talk_ok_ids(account_ids):
         return set()
     today = timezone.localdate()
     out = set()
-    rows = (PesuUser.objects.filter(account_id__in=ids, adult_at__isnull=False, banned_at__isnull=True)
+    # Agreed: opened Talk and agreed (adult_at), or agreed to the Talk rules on the sign-up page (11 Dec 2026).
+    rows = (PesuUser.objects.filter(Q(adult_at__isnull=False) | Q(account__talk_rules_at__isnull=False),
+                                    account_id__in=ids, banned_at__isnull=True)
             .select_related("account").only("account_id", "account__date_of_birth"))
     for u in rows:
         dob = u.account.date_of_birth

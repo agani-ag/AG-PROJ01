@@ -10,6 +10,8 @@ the group adds or removes them; someone who leaves or is removed has their messa
 
   GET pesu/groups · GET pesu/groups/<id> · POST pesu/groups/<id>/send · POST pesu/groups/<id>/messages/<mid>/edit|delete
   POST pesu/groups/<id>/mute · POST pesu/groups/<id>/report
+  Extras (11 Dec 2026, talk_extras.py): send {reply_to?} · POST pesu/groups/<id>/messages/<mid>/react {emoji} ·
+  thread ?from_id= · GET pesu/groups/<id>/search (talk_more.py)
 """
 import logging
 from datetime import timedelta
@@ -20,9 +22,10 @@ from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 
-from . import fcm, live, pesu
+from . import fcm, live, pesu, talk_extras
 from .auth import json_body
-from .models import PeopleGroup, PeopleMember, PesuBlock, PesuGroupMessage, PesuMessage, PesuReport, PesuUser
+from .models import (PeopleGroup, PeopleMember, PesuBlock, PesuGroupMessage, PesuGroupReaction, PesuMessage,
+                     PesuReport, PesuUser)
 from .people import talk_ok_ids
 
 logger = logging.getLogger(__name__)
@@ -49,17 +52,19 @@ def _on_talk(group, rows=None):
     return [(m, n) for m, n in rows if m.account_id in ok]
 
 
-def message_dict(m, me_id=None, names=None, blocked=()):
-    media = None
-    if m.media_url:
-        media = {"kind": m.media_kind, "url": m.media_url, "width": m.media_width, "height": m.media_height,
-                 "seconds": m.media_seconds, "name": m.media_name, "bytes": m.media_bytes}
+def message_dict(m, me_id=None, names=None, blocked=(), ctx=None):
+    """[ctx]: talk_extras.context(...) for a page (quotes + reactions); fetched for this one message when missing."""
     sender = m.sender
-    return {"id": m.id, "mine": me_id is not None and sender.account_id == me_id, "text": m.text, "media": media,
-            "at_ms": _ms(m.created_at), "edited": m.edited_at is not None,
+    names = names or {}
+    originals, reactions = ctx if ctx is not None else talk_extras.context(PesuGroupMessage, [m], group_id=m.group_id)
+    quote = talk_extras.quote_dict(m, originals, None, lambda u: names.get(u.account_id, "") if u.account_id else "")
+    if quote and "code" in quote:
+        quote["mine"] = me_id is not None and originals[m.reply_id].sender.account_id == me_id
+    return {"id": m.id, "mine": me_id is not None and sender.account_id == me_id, "text": m.text,
+            "media": talk_extras.media_dict(m), "at_ms": _ms(m.created_at), "edited": m.edited_at is not None,
             "from": {"account": sender.account_id, "code": sender.code,
-                     "name": (names or {}).get(sender.account_id, "") if sender.account_id else ""},
-            "blocked": sender.id in blocked}
+                     "name": names.get(sender.account_id, "") if sender.account_id else ""},
+            "blocked": sender.id in blocked, "reply": quote, "reactions": reactions.get(m.id, [])}
 
 
 def _gate(request, group_id):
@@ -82,7 +87,7 @@ def _group_row(g, me, on, last, unread, blocked):
     names = {m.account_id: n for m, n in on}
     return {"id": g.id, "name": g.name, "icon": g.icon, "colour": g.colour, "owner": g.owner_id == me.account_id,
             "on_talk": len(on), "members": PeopleMember.objects.filter(group=g).count(),
-            "last": message_dict(last, me.account_id, names, blocked) if last else None, "unread": unread,
+            "last": message_dict(last, me.account_id, names, blocked, ({}, {})) if last else None, "unread": unread,
             "at_ms": _ms(last.created_at if last else me.joined_at), "muted": me.talk_muted}
 
 
@@ -118,8 +123,11 @@ def thread(request, group_id):
     blocked = pesu._blocked_ids(request.pesu)
     qs = PesuGroupMessage.objects.filter(group=g).select_related("sender")
     after, before = pesu._int(request.GET.get("after")), pesu._int(request.GET.get("before"))
+    from_id = pesu._int(request.GET.get("from_id"))
     limit = min(pesu._int(request.GET.get("limit")) or pesu.PAGE, 100)
-    if after is not None:
+    if from_id is not None:
+        rows, more = pesu.from_page(qs, from_id)
+    elif after is not None:
         rows, more = list(qs.filter(id__gt=after).order_by("id")[:500]), False
     else:
         if before is not None:
@@ -141,11 +149,13 @@ def thread(request, group_id):
                 "on_talk": m.account_id in on_ids, "code": codes.get(m.account_id, "") if m.account_id in on_ids else "",
                 "read": m.talk_read if m.account_id in on_ids else 0} for m, n in all_rows]
     blocked_codes = list(PesuUser.objects.filter(id__in=blocked).values_list("code", flat=True))
+    ctx = talk_extras.context(PesuGroupMessage, rows, group=g)
     last = PesuGroupMessage.objects.filter(group=g).select_related("sender").order_by("-id").first()
     unread = 0
     return JsonResponse({"group": _group_row(g, me, on, last, unread, blocked), "members": members,
                          "me": me.account_id, "blocked_codes": blocked_codes,
-                         "messages": [message_dict(m, me.account_id, names, blocked) for m in rows], "has_more": more})
+                         "messages": [message_dict(m, me.account_id, names, blocked, ctx) for m in rows],
+                         "has_more": more})
 
 
 @csrf_exempt
@@ -156,43 +166,62 @@ def send(request, group_id):
     g, me, on, refused = _gate(request, group_id)
     if refused:
         return refused
-    user = request.pesu
-    body = json_body(request) or {}
-    text = str(body.get("text") or "").strip()[:pesu.MAX_TEXT]
-    fields = None
-    if body.get("media") is not None:
-        m = body.get("media") if isinstance(body.get("media"), dict) else {}
-        fields = pesu.media_fields(m.get("result"), user, str(m.get("kind") or ""))
-        if fields is None:
-            return pesu._no("That didn't upload properly. Please try again.", 400)
+    msg, refused = post(g, me, on, request.pesu, json_body(request) or {})
+    if refused:
+        return refused
+    names = {m.account_id: n for m, n in on}
+    return JsonResponse({"message": message_dict(msg, me.account_id, names)})
+
+
+def post(g, me, on, user, body, copied=None):
+    """Store a message from [user] in group [g] and tell the others. (message, refusal). [copied]: a forwarded
+    message's words and upload — an ordinary new message."""
+    if copied is not None:
+        copied = dict(copied)
+        text, fields, reply_id = copied.pop("text", ""), (copied if copied.get("media_url") else None), None
+    else:
+        text = str(body.get("text") or "").strip()[:pesu.MAX_TEXT]
+        fields = None
+        if body.get("media") is not None:
+            m = body.get("media") if isinstance(body.get("media"), dict) else {}
+            fields = pesu.media_fields(m.get("result"), user, str(m.get("kind") or ""), gif=m.get("gif") is True)
+            if fields is None:
+                return None, pesu._no("That didn't upload properly. Please try again.", 400)
+        reply_id = pesu._int(body.get("reply_to"))
+        if reply_id is not None and not PesuGroupMessage.objects.filter(group=g, id=reply_id).exists():
+            reply_id = None
     if not text and not fields:
-        return pesu._no("Type a message.", 400)
+        return None, pesu._no("Type a message.", 400)
     minute = timezone.now() - timedelta(minutes=1)
     sent = (PesuMessage.objects.filter(sender=user, created_at__gte=minute).count()
             + PesuGroupMessage.objects.filter(sender=user, created_at__gte=minute).count())
     if sent >= pesu.SEND_PER_MINUTE:
-        return pesu._no("Slow down a little, then try again.", 429)
-    msg = PesuGroupMessage.objects.create(group=g, sender=user, text=text, **(fields or {}))
+        return None, pesu._no("Slow down a little, then try again.", 429)
+    msg = PesuGroupMessage.objects.create(group=g, sender=user, text=text, reply_id=reply_id, **(fields or {}))
     PeopleMember.objects.filter(pk=me.pk).update(talk_read=msg.id)
     names = {m.account_id: n for m, n in on}
     live.publish(room(g.id), {"kind": "pesu", "group": g.id, "what": "message", "msg": message_dict(msg, None, names)},
                  timeout=live.FAST)
     _push(g, on, me.account_id)
-    return JsonResponse({"message": message_dict(msg, me.account_id, names)})
+    return msg, None
 
 
-def _push(g, on, sender_account):
-    """A silent push to the others' phones (not muted): they fetch and show the notification themselves."""
+def _push(g, on, sender_account, only=None, extra=None):
+    """A silent push to the others' phones (not muted): they fetch and show the notification themselves. [only]:
+    just this account (a reaction tells the message's writer)."""
     if not fcm.is_configured():
         return
     from .models import AppDevice
-    ids = [m.account_id for m, _ in on if m.account_id != sender_account and not m.talk_muted]
+    ids = [m.account_id for m, _ in on if m.account_id != sender_account and not m.talk_muted
+           and (only is None or m.account_id == only)]
     tokens = list(AppDevice.objects.filter(account_id__in=ids, is_active=True).exclude(fcm_token="")
                   .exclude(fcm_token__isnull=True).values_list("fcm_token", flat=True).distinct())
     if not tokens:
         return
     try:
-        fcm.send_silent(tokens, {"type": "pesu", "group": str(g.id), "what": "message"}, priority="high")
+        data = {"type": "pesu", "group": str(g.id), "what": "reacted" if extra else "message"}
+        data.update({k: str(v) for k, v in (extra or {}).items()})
+        fcm.send_silent(tokens, data, priority="high")
     except Exception as e:  # noqa: BLE001
         logger.info("Talk group push not sent: %s", e)
 
@@ -202,11 +231,13 @@ def _push(g, on, sender_account):
 @pesu.pesu_api()
 def message_change(request, group_id, message_id, action):
     """My message: /edit {text} or /delete — and the group's Owner can delete anyone's. Gone for everyone, for good."""
-    if action not in ("edit", "delete"):
+    if action not in ("edit", "delete", "react"):
         return pesu._no("Not found.", 404)
     g, me, on, refused = _gate(request, group_id)
     if refused:
         return refused
+    if action == "react":
+        return _react(request.pesu, g, me, on, message_id, json_body(request) or {})
     msg = PesuGroupMessage.objects.filter(group=g, id=message_id).select_related("sender").first()
     if msg is None:
         return pesu._no("That message isn't there any more.", 404)
@@ -217,6 +248,7 @@ def message_change(request, group_id, message_id, action):
         qs = PesuGroupMessage.objects.filter(pk=msg.pk)
         pesu.delete_media(qs)
         qs.delete()
+        talk_extras.mark_reply_gone(PesuGroupMessage, message_id, group=g)
         live.publish(room(g.id), {"kind": "pesu", "group": g.id, "what": "deleted", "id": message_id}, timeout=live.FAST)
         return JsonResponse({"deleted": message_id})
     if not mine:
@@ -233,6 +265,37 @@ def message_change(request, group_id, message_id, action):
     return JsonResponse({"message": message_dict(msg, me.account_id, names)})
 
 
+def _react(user, g, me, on, message_id, body):
+    """{emoji}: my reaction to a group message (same emoji again or none = taken away). Everyone sees it at once; the
+    message's writer gets a quiet notification unless they muted the group."""
+    msg = PesuGroupMessage.objects.filter(group=g, id=message_id).select_related("sender").first()
+    if msg is None:
+        return pesu._no("That message isn't there any more.", 404)
+    raw = body.get("emoji")
+    emoji = talk_extras.clean_emoji(raw) if raw else None
+    if raw and emoji is None:
+        return pesu._no("Pick an emoji.", 400)
+    current = PesuGroupReaction.objects.filter(message=msg, user=user).first()
+    added = False
+    if emoji is None or (current is not None and current.emoji == emoji):
+        if current is not None:
+            current.delete()
+    elif current is not None:
+        current.emoji, current.created_at = emoji, timezone.now()
+        current.save(update_fields=["emoji", "created_at"])
+        added = True
+    else:
+        PesuGroupReaction.objects.create(message=msg, user=user, emoji=emoji)
+        added = True
+    reactions = talk_extras.reactions_for(PesuGroupMessage, [msg.id]).get(msg.id, [])
+    live.publish(room(g.id), {"kind": "pesu", "group": g.id, "what": "reacted", "id": msg.id, "reactions": reactions},
+                 timeout=live.FAST)
+    author = msg.sender.account_id
+    if added and author and author != me.account_id:
+        _push(g, on, me.account_id, only=author, extra={"id": msg.id, "emoji": emoji})
+    return JsonResponse({"id": msg.id, "reactions": reactions})
+
+
 @csrf_exempt
 @require_http_methods(["POST"])
 @pesu.pesu_api()
@@ -247,8 +310,10 @@ def mute(request, group_id):
 
 def snapshot(group, limit=pesu.SNAPSHOT):
     rows = list(PesuGroupMessage.objects.filter(group=group).select_related("sender").order_by("-id")[:limit])
+    reactions = talk_extras.reactions_for(PesuGroupMessage, [m.id for m in rows])
     return [{"id": m.id, "from": m.sender.code, "text": m.text, "kind": m.media_kind, "url": m.media_url,
-             "public_id": m.media_public_id, "at": m.created_at.isoformat()} for m in reversed(rows)]
+             "public_id": m.media_public_id, "at": m.created_at.isoformat(), "reply_to": m.reply_id,
+             "gif": m.media_gif, "reactions": reactions.get(m.id, [])} for m in reversed(rows)]
 
 
 @csrf_exempt

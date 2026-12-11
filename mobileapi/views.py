@@ -586,8 +586,18 @@ def _chat_unread_count(account):
 @app_token_required
 def chat_unread(request):
     """Chat button badge. For a support agent: messages awaiting reply across all users.
-    For a normal user: their own unread admin messages."""
-    return JsonResponse({"count": _chat_unread_count(request.account)})
+    For a normal user: their own unread admin messages.
+
+    [last] (11 Dec 2026): the newest message — the person's own chat, or (an agent) the newest from anyone — so Talk
+    can list "SyncUp Support" among its chats by time. Reading it here marks nothing read."""
+    account = request.account
+    qs = AppChatMessage.objects.all() if account.admin_chat_mode else AppChatMessage.objects.filter(account=account)
+    m = qs.order_by("-created_at", "-id").first()
+    last = None
+    if m is not None:
+        last = {"body": (m.body or "")[:120], "sender": m.sender, "image": bool(m.image_url),
+                "at_ms": int(m.created_at.timestamp() * 1000)}
+    return JsonResponse({"count": _chat_unread_count(account), "last": last})
 
 
 # --------------------------------------------------------------------------- #

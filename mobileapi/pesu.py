@@ -22,6 +22,8 @@ fetches and shows the notification itself.
   GET pesu/chats · POST pesu/chats/start · POST pesu/find · GET pesu/chats/<id>
   POST pesu/chats/<id>/send · accept · decline · hide · report
   POST pesu/block · POST pesu/unblock · GET pesu/blocked
+  Extras (11 Dec 2026): send {reply_to?} · POST pesu/chats/<id>/messages/<mid>/react {emoji} · thread ?from_id=
+  (talk_more.py: POST pesu/forward · GET pesu/search · GET pesu/chats/<id>/search)
 """
 import hmac
 import logging
@@ -41,11 +43,11 @@ from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 
-from . import cloud_api, fcm, live
+from . import cloud_api, fcm, live, talk_extras
 from .auth import _extract_bearer, json_body
 from .identity import normalize_email, normalize_phone
 from .models import (AppAccount, AppAuthToken, AppConfig, AppDevice, PesuBlock, PesuChat, PesuMessage,
-                     PesuReport, PesuUser, age_on)
+                     PesuReaction, PesuReport, PesuUser, age_on)
 
 logger = logging.getLogger(__name__)
 
@@ -164,7 +166,18 @@ def _resolve(request):
         return anon, None, None
     if anon is not None:
         bring_into_account(anon, account)
-    return ensure_for_account(account), account, None
+    user = ensure_for_account(account)
+    take_up_if_agreed(user, account)
+    return user, account, None
+
+
+def take_up_if_agreed(user, account):
+    """Agreed to the Talk rules on the sign-up page (user, 11 Dec 2026) and 18+ by date of birth: Talk opens straight
+    away — no welcome page, no second agreement. Under 18 at sign-up: this happens by itself after the 18th birthday."""
+    if (user is not None and user.adult_at is None and account is not None and account.talk_rules_at
+            and adult(account)):
+        user.adult_at = timezone.now()
+        PesuUser.objects.filter(pk=user.pk, adult_at__isnull=True).update(adult_at=user.adult_at)
 
 
 def pesu_api(need_user=True, allow_banned=False, need_agreed=True):
@@ -216,13 +229,21 @@ def person_dict(user):
             "last_seen_ms": _ms(user.last_seen) if user.last_seen else 0}
 
 
-def message_dict(m, me):
-    media = None
-    if m.media_url:
-        media = {"kind": m.media_kind, "url": m.media_url, "width": m.media_width, "height": m.media_height,
-                 "seconds": m.media_seconds, "name": m.media_name, "bytes": m.media_bytes}
-    return {"id": m.id, "mine": m.sender_id == me.id, "text": m.text, "media": media, "at_ms": _ms(m.created_at),
-            "edited": m.edited_at is not None}
+def message_dict(m, me, ctx=None):
+    """[ctx]: talk_extras.context(...) for a page of messages (quotes and reactions in two queries); fetched for
+    this one message when missing."""
+    originals, reactions = ctx if ctx is not None else talk_extras.context(PesuMessage, [m], chat_id=m.chat_id)
+    return {"id": m.id, "mine": m.sender_id == me.id, "text": m.text, "media": talk_extras.media_dict(m),
+            "at_ms": _ms(m.created_at), "edited": m.edited_at is not None,
+            "reply": talk_extras.quote_dict(m, originals, me.id, lambda u: u.name),
+            "reactions": reactions.get(m.id, [])}
+
+
+def _preview(m, me):
+    """A chat's last message for the list: no quote or reactions (no extra queries per chat)."""
+    d = message_dict(m, me, ({}, {}))
+    d["reply"] = None
+    return d
 
 
 def _ms(dt):
@@ -239,7 +260,7 @@ def chat_dict(chat, me, last=None, unread=0, blocked=None):
     return {
         "id": chat.id, "state": chat.state, "i_asked": chat.a_id == me.id, "via": chat.via,
         "peer": person_dict(peer), "blocked": peer.id in blocked,
-        "last": message_dict(last, me) if last else None, "unread": unread, "at_ms": _ms(chat.last_at),
+        "last": _preview(last, me) if last else None, "unread": unread, "at_ms": _ms(chat.last_at),
         "peer_read": chat.b_read if chat.a_id == me.id else chat.a_read,
     }
 
@@ -259,15 +280,17 @@ def _tokens(user):
     return list(qs.values_list("fcm_token", flat=True).distinct())
 
 
-def nudge(user, chat, what, live_too=True):
-    """Tell [user]'s phones something changed in [chat] ("message", "request", "accepted"): at once through SyncUp
-    Live to the open ones, and a silent push for the rest. Never fails a request."""
+def nudge(user, chat, what, live_too=True, extra=None):
+    """Tell [user]'s phones something changed in [chat] ("message", "request", "accepted", "reacted"): at once
+    through SyncUp Live to the open ones, and a silent push for the rest. Never fails a request."""
     if user.banned_at:
         return
     if live_too:
         live.publish(f"pesu:{user.code}", {"kind": "pesu", "chat": chat.id, "what": what}, timeout=live.FAST)
     try:
-        fcm.send_silent(_tokens(user), {"type": "pesu", "chat": str(chat.id), "what": what}, priority="high")
+        data = {"type": "pesu", "chat": str(chat.id), "what": what}
+        data.update({k: str(v) for k, v in (extra or {}).items()})
+        fcm.send_silent(_tokens(user), data, priority="high")
     except Exception as e:  # noqa: BLE001 — Firebase not set up locally, network trouble…
         logger.info("Talk push not sent: %s", e)
 
@@ -281,9 +304,9 @@ def _resource_type(kind):
     return {"image": "image", "file": "raw"}.get(kind, "video")
 
 
-def media_fields(result, user, kind):
+def media_fields(result, user, kind, gif=False):
     """The message's media fields from Cloudinary's upload answer, or None when it isn't a real upload into the
-    sender's folder."""
+    sender's folder. [gif]: a GIF — a picture, or an MP4 that plays like one (loops, no sound, no buttons)."""
     r = result if isinstance(result, dict) else {}
     if kind not in ("image", "video", "audio", "file"):
         return None
@@ -306,7 +329,7 @@ def media_fields(result, user, kind):
             "media_height": num("height") if pictured else None,
             "media_seconds": num("duration", float) if kind in ("video", "audio") else None,
             "media_name": pid.rsplit("/", 1)[-1][:120] if kind == "file" else "",
-            "media_bytes": num("bytes")}
+            "media_bytes": num("bytes"), "media_gif": bool(gif) and kind in ("image", "video")}
 
 
 def protected_media():
@@ -324,7 +347,7 @@ def delete_media(messages_qs):
     rows = list(messages_qs.exclude(media_public_id="").values_list("media_kind", "media_public_id"))
     if not rows or not cloud_api.configured():
         return 0
-    keep = protected_media()
+    keep = protected_media() | talk_extras.still_used({pid for _, pid in rows}, messages_qs)
     by_type = {}
     for kind, pid in rows:
         if pid not in keep:
@@ -579,10 +602,12 @@ def chats(request):
           ).order_by("-last_at")[:300])
     rows = list(qs)
     lasts = {m.id: m for m in PesuMessage.objects.filter(id__in=[c.last_id for c in rows if c.last_id])}
+    reacted = _reacted_lines(me_, rows, lasts)
     out, waiting = [], []
     for c in rows:
         unread = c.ua if c.a_id == me_.id else c.ub
         d = chat_dict(c, me_, lasts.get(c.last_id), unread, blocked)
+        d["reacted"] = reacted.get(c.id)
         if c.state == "request" and c.b_id == me_.id:
             if c.a_id not in blocked:
                 waiting.append(d)
@@ -594,6 +619,28 @@ def chats(request):
         group_unread = talk_groups.unread_total(request.pesu_account, me_)
     return JsonResponse({"chats": out, "requests": waiting, "me": me_dict(me_),
                          "can_find": request.pesu_account is not None, "group_unread": group_unread})
+
+
+def _reacted_lines(me_, rows, lasts):
+    """{chat id: {"code", "emoji", "text", "at_ms"}} — the other person reacted to one of my messages after the chat's
+    last message: the list shows "Kavi reacted ❤️ to …" for a while (no unread count, the chat doesn't move up)."""
+    ids = [c.id for c in rows]
+    if not ids:
+        return {}
+    out = {}
+    qs = (PesuReaction.objects.filter(message__chat_id__in=ids, message__sender=me_).exclude(user=me_)
+          .select_related("user", "message").order_by("-created_at")[:300])
+    for r in qs:
+        cid = r.message.chat_id
+        if cid in out:
+            continue
+        chat = next((c for c in rows if c.id == cid), None)
+        last = lasts.get(getattr(chat, "last_id", None))
+        if last is not None and last.created_at > r.created_at:
+            continue
+        out[cid] = {"code": r.user.code, "emoji": r.emoji, "at_ms": _ms(r.created_at),
+                    "text": (r.message.text or "")[:80], "kind": r.message.media_kind}
+    return out
 
 
 def _new_chat(me_, peer, via, force_request=False):
@@ -689,8 +736,12 @@ def chat_thread(request, chat_id):
     chat = _my_chat(request, chat_id)
     qs = PesuMessage.objects.filter(chat=chat)
     after, before = _int(request.GET.get("after")), _int(request.GET.get("before"))
+    from_id = _int(request.GET.get("from_id"))
     limit = min(_int(request.GET.get("limit")) or PAGE, 100)
-    if after is not None:
+    if from_id is not None:
+        # Jump to a message (a quote tapped, a search result): everything from a little before it to the newest.
+        rows, more = from_page(qs, from_id)
+    elif after is not None:
         rows, more = list(qs.filter(id__gt=after).order_by("id")[:500]), False
     else:
         if before is not None:
@@ -711,19 +762,41 @@ def chat_thread(request, chat_id):
             if not peer.banned_at:
                 live.publish(f"pesu:{peer.code}", {"kind": "pesu", "chat": chat.id, "what": "seen", "upto": top},
                              timeout=live.FAST)
-    return JsonResponse({"chat": chat_dict(chat, me_), "messages": [message_dict(m, me_) for m in rows],
+    ctx = talk_extras.context(PesuMessage, rows, chat=chat)
+    return JsonResponse({"chat": chat_dict(chat, me_), "messages": [message_dict(m, me_, ctx) for m in rows],
                          "has_more": more})
 
 
-def _post(me_, chat, body):
-    """Store a message from [me_] in [chat] and tell the other side. (message, refusal)."""
-    text = str(body.get("text") or "").strip()[:MAX_TEXT]
-    fields = None
-    if body.get("media") is not None:
-        m = body.get("media") if isinstance(body.get("media"), dict) else {}
-        fields = media_fields(m.get("result"), me_, str(m.get("kind") or ""))
-        if fields is None:
-            return None, _no("That didn't upload properly. Please try again.", 400)
+FROM_BEFORE = 20       # a jump shows this many older messages above the one it goes to
+FROM_MAX = 1500
+
+
+def from_page(qs, from_id):
+    """(rows, has_more): from [FROM_BEFORE] messages before [from_id] up to the newest (at most [FROM_MAX])."""
+    before = list(qs.filter(id__lt=from_id).order_by("-id").values_list("id", flat=True)[:FROM_BEFORE + 1])
+    start = before[min(len(before), FROM_BEFORE) - 1] if before else from_id
+    more = len(before) > FROM_BEFORE
+    rows = list(qs.filter(id__gte=start).order_by("id")[:FROM_MAX])
+    return rows, more
+
+
+def _post(me_, chat, body, copied=None):
+    """Store a message from [me_] in [chat] and tell the other side. (message, refusal). [copied]: a forwarded
+    message's words and upload (talk_extras.copy_fields) — sent as an ordinary new message."""
+    if copied is not None:
+        copied = dict(copied)
+        text, fields, reply_id = copied.pop("text", ""), (copied if copied.get("media_url") else None), None
+    else:
+        text = str(body.get("text") or "").strip()[:MAX_TEXT]
+        fields = None
+        if body.get("media") is not None:
+            m = body.get("media") if isinstance(body.get("media"), dict) else {}
+            fields = media_fields(m.get("result"), me_, str(m.get("kind") or ""), gif=m.get("gif") is True)
+            if fields is None:
+                return None, _no("That didn't upload properly. Please try again.", 400)
+        reply_id = _int(body.get("reply_to"))
+        if reply_id is not None and not PesuMessage.objects.filter(chat=chat, id=reply_id).exists():
+            reply_id = None  # the original went meanwhile: send it as a plain message
     if not text and not fields:
         return None, _no("Type a message.", 400)
     peer, side = chat.peer(me_), chat.side(me_)
@@ -745,7 +818,7 @@ def _post(me_, chat, body):
     if PesuMessage.objects.filter(sender=me_, created_at__gte=timezone.now() - timedelta(minutes=1)).count() \
             >= SEND_PER_MINUTE:
         return None, _no("Slow down a little, then try again.", 429)
-    msg = PesuMessage.objects.create(chat=chat, sender=me_, text=text, **(fields or {}))
+    msg = PesuMessage.objects.create(chat=chat, sender=me_, text=text, reply_id=reply_id, **(fields or {}))
     setattr(chat, f"{side}_read", msg.id)
     chat.a_hidden = chat.b_hidden = False
     chat.last_at = msg.created_at
@@ -780,10 +853,12 @@ def send(request, chat_id):
 def message_change(request, chat_id, message_id, action):
     """My own message: POST .../messages/<id>/edit {text} — or /delete: gone for both of us, for good, with its
     photo, video or voice note (user, 3 Dec 2026). Both sides see it at once (SyncUp Live)."""
-    if action not in ("edit", "delete"):
+    if action not in ("edit", "delete", "react"):
         raise Http404
     me_ = request.pesu
     chat = _my_chat(request, chat_id)
+    if action == "react":
+        return _react(me_, chat, message_id, json_body(request) or {})
     msg = PesuMessage.objects.filter(chat=chat, id=message_id, sender=me_).first()
     if msg is None:
         return _no("You can only change your own messages.", 404)
@@ -792,6 +867,7 @@ def message_change(request, chat_id, message_id, action):
         qs = PesuMessage.objects.filter(pk=msg.pk)
         delete_media(qs)
         qs.delete()
+        talk_extras.mark_reply_gone(PesuMessage, message_id, chat=chat)
         data = {"kind": "pesu", "chat": chat.id, "what": "deleted", "id": message_id}
         live.publish_many([(None if peer.banned_at else f"pesu:{peer.code}", data), (f"pesu:{me_.code}", data)])
         return JsonResponse({"deleted": message_id})
@@ -808,6 +884,41 @@ def message_change(request, chat_id, message_id, action):
             (f"pesu:{me_.code}", {"kind": "pesu", "chat": chat.id, "what": "edited", "msg": message_dict(msg, me_)}),
         ])
     return JsonResponse({"message": message_dict(msg, me_)})
+
+
+def _react(me_, chat, message_id, body):
+    """{emoji}: my reaction to a message in [chat] — the same emoji again (or none) takes it away, another replaces it.
+    Both sides see it at once; the message's writer gets a quiet notification (user, 11 Dec 2026)."""
+    msg = PesuMessage.objects.filter(chat=chat, id=message_id).select_related("sender").first()
+    if msg is None:
+        return _no("That message isn't there any more.", 404)
+    peer = chat.peer(me_)
+    if chat.state == "declined":
+        return _no("They didn't accept your request.", 403)
+    if PesuBlock.objects.filter(Q(by=me_, who=peer) | Q(by=peer, who=me_)).exists():
+        return _no("You can't react in this chat.", 403)
+    raw = body.get("emoji")
+    emoji = talk_extras.clean_emoji(raw) if raw else None
+    if raw and emoji is None:
+        return _no("Pick an emoji.", 400)
+    current = PesuReaction.objects.filter(message=msg, user=me_).first()
+    added = False
+    if emoji is None or (current is not None and current.emoji == emoji):
+        if current is not None:
+            current.delete()
+    elif current is not None:
+        current.emoji, current.created_at = emoji, timezone.now()
+        current.save(update_fields=["emoji", "created_at"])
+        added = True
+    else:
+        PesuReaction.objects.create(message=msg, user=me_, emoji=emoji)
+        added = True
+    reactions = talk_extras.reactions_for(PesuMessage, [msg.id]).get(msg.id, [])
+    data = {"kind": "pesu", "chat": chat.id, "what": "reacted", "id": msg.id, "reactions": reactions}
+    live.publish_many([(None if peer.banned_at else f"pesu:{peer.code}", data), (f"pesu:{me_.code}", data)])
+    if added and msg.sender_id == peer.id:
+        nudge(peer, chat, "reacted", live_too=False, extra={"id": msg.id, "emoji": emoji})
+    return JsonResponse({"id": msg.id, "reactions": reactions})
 
 
 @csrf_exempt
@@ -852,8 +963,10 @@ def hide(request, chat_id):
 
 def snapshot(chat, limit=SNAPSHOT):
     rows = list(PesuMessage.objects.filter(chat=chat).select_related("sender").order_by("-id")[:limit])
+    reactions = talk_extras.reactions_for(PesuMessage, [m.id for m in rows])
     return [{"id": m.id, "from": m.sender.code, "text": m.text, "kind": m.media_kind, "url": m.media_url,
-             "public_id": m.media_public_id, "at": m.created_at.isoformat()} for m in reversed(rows)]
+             "public_id": m.media_public_id, "at": m.created_at.isoformat(), "reply_to": m.reply_id,
+             "gif": m.media_gif, "reactions": reactions.get(m.id, [])} for m in reversed(rows)]
 
 
 @csrf_exempt

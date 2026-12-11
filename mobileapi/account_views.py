@@ -42,7 +42,10 @@ TAKEN = {
 def signup(request):
     """Create a self sign-up account and sign it in (same response as login).
 
-    Body: {name, password, email?, phone?, accept_privacy: true, device_id?, fcm_token?, app_version?}
+    Body: {name, password, email?, phone?, accept_privacy: true, date_of_birth?, talk_rules?, device_id?,
+    fcm_token?, app_version?}
+    date_of_birth ("YYYY-MM-DD") and talk_rules (the one tick also agrees to the Talk rules) come from apps since
+    11 Dec 2026, so Talk opens straight away for them; older apps don't send them (Talk then asks once).
     At least one of email/phone; each must be unused. No verification (by design). A new account
     gets no SyncUp extras (general links, chat, radio) until the admin turns them on."""
     if not AppConfig.load().signup_enabled:
@@ -65,6 +68,15 @@ def signup(request):
         return _bad("Password must be at least 6 characters")
     if not data.get("accept_privacy"):
         return _bad("Please accept the privacy policy")
+    born = None
+    if data.get("date_of_birth"):
+        try:
+            born = date.fromisoformat(str(data.get("date_of_birth")))
+        except ValueError:
+            return _bad("Enter your date of birth")
+        today = timezone.localdate()
+        if born > today or born.year < today.year - 120:
+            return _bad("Enter your date of birth")
 
     email = phone = None
     if raw_email:
@@ -80,12 +92,17 @@ def signup(request):
         if AppAccount.objects.filter(phone=phone).exists():
             return _bad(TAKEN["phone"], status=409)
 
-    account = AppAccount(name=name[:100], email=email, phone=phone, source="self")
+    account = AppAccount(name=name[:100], email=email, phone=phone, source="self", date_of_birth=born,
+                         talk_rules_at=timezone.now() if data.get("talk_rules") is True else None)
     account.set_password(password)
     try:
         account.save()
     except IntegrityError:
         return _bad("This email or phone number is already registered. Sign in instead.", status=409)
+    if account.talk_rules_at:
+        # Its Talk ID, taken up now when 18+ (under 18: after the 18th birthday, by itself).
+        from . import pesu
+        pesu.take_up_if_agreed(pesu.ensure_for_account(account), account)
     return _issue_session(account, data)
 
 

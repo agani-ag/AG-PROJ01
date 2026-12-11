@@ -63,6 +63,9 @@ class AppAccount(models.Model):
     # The app sets the date of birth once; an admin can correct it here. Signed out, the phone keeps its own.
     date_of_birth = models.DateField(null=True, blank=True)
     gender = models.CharField(max_length=6, blank=True, default="", choices=GENDER_CHOICES)
+    # Agreed to the Talk rules on the sign-up page (user, 11 Dec 2026: the date of birth and the rules are on the sign-up
+    # page, so Talk opens straight away). Empty: an account from before, or made by the admin / a partner — Talk asks once.
+    talk_rules_at = models.DateTimeField(null=True, blank=True)
     # How the account came to exist (drives the Accounts filter and a few partner rules).
     source = models.CharField(max_length=10, choices=ACCOUNT_SOURCE_CHOICES, default="admin")
     password = models.CharField(max_length=128)  # PBKDF2 hash, never plaintext
@@ -1618,9 +1621,25 @@ class PesuMessage(models.Model):
     media_bytes = models.BigIntegerField(null=True, blank=True)
     created_at = models.DateTimeField(default=timezone.now, db_index=True)
     edited_at = models.DateTimeField(null=True, blank=True)  # its words were changed (shows "edited")
+    # Talk extras (user, 11 Dec 2026): the message it answers (its id, kept as a number so the quote can say the
+    # original is gone), "deleted" once that original was deleted; a GIF (a picture or a looping silent MP4).
+    reply_id = models.BigIntegerField(null=True, blank=True)
+    reply_gone = models.CharField(max_length=8, blank=True, default="")
+    media_gif = models.BooleanField(default=False)
 
     def __str__(self):
         return f"{self.sender}: {self.text[:40] or self.media_kind}"
+
+
+class PesuReaction(models.Model):
+    """One person's reaction to a 1:1 Talk message (user, 11 Dec 2026): one emoji per person per message."""
+    message = models.ForeignKey(PesuMessage, on_delete=models.CASCADE, related_name="reactions")
+    user = models.ForeignKey(PesuUser, on_delete=models.CASCADE, related_name="+")
+    emoji = models.CharField(max_length=32)
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        unique_together = [("message", "user")]
 
 
 class PesuBlock(models.Model):
@@ -1901,9 +1920,25 @@ class PesuGroupMessage(models.Model):
     media_bytes = models.BigIntegerField(null=True, blank=True)
     created_at = models.DateTimeField(default=timezone.now, db_index=True)
     edited_at = models.DateTimeField(null=True, blank=True)
+    # Talk extras (user, 11 Dec 2026): the message it answers (its id, kept as a number so the quote can say the
+    # original is gone), "deleted" once that original was deleted; a GIF (a picture or a looping silent MP4).
+    reply_id = models.BigIntegerField(null=True, blank=True)
+    reply_gone = models.CharField(max_length=8, blank=True, default="")
+    media_gif = models.BooleanField(default=False)
 
     def __str__(self):
         return f"{self.group_id} · {self.sender}: {self.text[:40] or self.media_kind}"
+
+
+class PesuGroupReaction(models.Model):
+    """One member's reaction to a group chat message (same rules as PesuReaction)."""
+    message = models.ForeignKey(PesuGroupMessage, on_delete=models.CASCADE, related_name="reactions")
+    user = models.ForeignKey(PesuUser, on_delete=models.CASCADE, related_name="+")
+    emoji = models.CharField(max_length=32)
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        unique_together = [("message", "user")]
 
 
 class OwnSong(models.Model):
