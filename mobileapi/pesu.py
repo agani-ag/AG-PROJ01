@@ -229,6 +229,11 @@ def person_dict(user):
             "last_seen_ms": _ms(user.last_seen) if user.last_seen else 0}
 
 
+def visible_to(me):
+    """The 1:1 messages [me] still has: mine, and the other person's that I haven't deleted on my side."""
+    return Q(sender=me) | Q(peer_deleted_at__isnull=True)
+
+
 def message_dict(m, me, ctx=None):
     """[ctx]: talk_extras.context(...) for a page of messages (quotes and reactions in two queries); fetched for
     this one message when missing."""
@@ -236,7 +241,9 @@ def message_dict(m, me, ctx=None):
     return {"id": m.id, "mine": m.sender_id == me.id, "text": m.text, "media": talk_extras.media_dict(m),
             "at_ms": _ms(m.created_at), "edited": m.edited_at is not None,
             "reply": talk_extras.quote_dict(m, originals, me.id, lambda u: u.name),
-            "reactions": reactions.get(m.id, [])}
+            "reactions": reactions.get(m.id, []),
+            # Mine, deleted by the other person on their side: I see "Deleted by …" under it.
+            "peer_deleted": m.sender_id == me.id and m.peer_deleted_at is not None}
 
 
 def _preview(m, me):
@@ -386,6 +393,10 @@ def media(request):
               "tags": "syncup_pesu"}
     if cloud_api.folder_mode() == "dynamic":
         params["asset_folder"] = folder
+    # A GIF (user, 11 Dec 2026): sent as a video, Cloudinary keeps it as a looping MP4 — it plays the same and is
+    # far smaller, so it saves space and data. The app shows it like a GIF (loops, no sound, no buttons).
+    if kind == "video" and body.get("gif") is True:
+        params["format"] = "mp4"
     key, secret = cloud_api.keys()
     return JsonResponse({
         "url": f"https://api.cloudinary.com/v1_1/{cloud_api.cloud_name()}/{_resource_type(kind)}/upload",
@@ -596,7 +607,8 @@ def chats(request):
     qs = (PesuChat.objects.select_related("a", "b")
           .filter(Q(a=me_, a_hidden=False) | Q(b=me_, b_hidden=False, state__in=("open", "request")))
           .annotate(
-              last_id=Max("messages__id"),
+              # The newest one I still have (not one of theirs I deleted on my side).
+              last_id=Max("messages__id", filter=Q(messages__sender=me_) | Q(messages__peer_deleted_at__isnull=True)),
               ua=Count("messages", filter=Q(messages__id__gt=F("a_read")) & ~Q(messages__sender=F("a"))),
               ub=Count("messages", filter=Q(messages__id__gt=F("b_read")) & ~Q(messages__sender=F("b"))),
           ).order_by("-last_at")[:300])
@@ -734,7 +746,7 @@ def chat_thread(request, chat_id):
     request I haven't answered (the sender isn't told it was seen)."""
     me_ = request.pesu
     chat = _my_chat(request, chat_id)
-    qs = PesuMessage.objects.filter(chat=chat)
+    qs = PesuMessage.objects.filter(chat=chat).filter(visible_to(me_))
     after, before = _int(request.GET.get("after")), _int(request.GET.get("before"))
     from_id = _int(request.GET.get("from_id"))
     limit = min(_int(request.GET.get("limit")) or PAGE, 100)
@@ -852,17 +864,27 @@ def send(request, chat_id):
 @pesu_api()
 def message_change(request, chat_id, message_id, action):
     """My own message: POST .../messages/<id>/edit {text} — or /delete: gone for both of us, for good, with its
-    photo, video or voice note (user, 3 Dec 2026). Both sides see it at once (SyncUp Live)."""
+    photo, video or voice note (user, 3 Dec 2026). Both sides see it at once (SyncUp Live).
+    The other person's message: /delete takes it off my side only, and they see "Deleted by …" (user, 11 Dec 2026)."""
     if action not in ("edit", "delete", "react"):
         raise Http404
     me_ = request.pesu
     chat = _my_chat(request, chat_id)
     if action == "react":
         return _react(me_, chat, message_id, json_body(request) or {})
+    peer = chat.peer(me_)
+    if action == "delete":
+        theirs = PesuMessage.objects.filter(chat=chat, id=message_id, sender=peer, peer_deleted_at__isnull=True).first()
+        if theirs is not None:
+            PesuMessage.objects.filter(pk=theirs.pk).update(peer_deleted_at=timezone.now())
+            live.publish_many([
+                (None if peer.banned_at else f"pesu:{peer.code}", {"kind": "pesu", "chat": chat.id, "what": "peer_deleted", "id": message_id}),
+                (f"pesu:{me_.code}", {"kind": "pesu", "chat": chat.id, "what": "deleted", "id": message_id}),
+            ])
+            return JsonResponse({"deleted": message_id, "mine": False})
     msg = PesuMessage.objects.filter(chat=chat, id=message_id, sender=me_).first()
     if msg is None:
         return _no("You can only change your own messages.", 404)
-    peer = chat.peer(me_)
     if action == "delete":
         qs = PesuMessage.objects.filter(pk=msg.pk)
         delete_media(qs)

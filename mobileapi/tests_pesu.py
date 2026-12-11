@@ -370,6 +370,18 @@ class MediaTests(PesuCase):
         self.assertTrue(voice["url"].endswith("/video/upload"))
         self.assertEqual(self.call("post", "pesu/media", {"kind": "exe"}, h).status_code, 400)
 
+    def test_gif_is_kept_as_mp4(self):
+        # A GIF goes up as a video and Cloudinary stores it as MP4 (signed, so the phone can't change it).
+        h, user, _ = self.anon()
+        gif = self.call("post", "pesu/media", {"kind": "video", "gif": True}, h).json()
+        self.assertTrue(gif["url"].endswith("/video/upload"))
+        self.assertEqual(gif["params"]["format"], "mp4")
+        signed = {k: v for k, v in gif["params"].items() if k not in ("signature", "api_key")}
+        self.assertEqual(gif["params"]["signature"], pesu.cloud_api.sign(signed, pesu.cloud_api.keys()[1]))
+        plain = self.call("post", "pesu/media", {"kind": "video"}, h).json()
+        self.assertNotIn("format", plain["params"])
+        self.assertNotIn("format", self.call("post", "pesu/media", {"kind": "image", "gif": True}, h).json()["params"])
+
     def test_real_uploads_attach_and_others_are_refused(self):
         ha, a, _ = self.anon("A")
         hb, b, _ = self.anon("B")

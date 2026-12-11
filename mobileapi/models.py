@@ -1626,6 +1626,9 @@ class PesuMessage(models.Model):
     reply_id = models.BigIntegerField(null=True, blank=True)
     reply_gone = models.CharField(max_length=8, blank=True, default="")
     media_gif = models.BooleanField(default=False)
+    # The other person deleted it on their side (user, 11 Dec 2026): gone from their chat; the sender keeps it with a
+    # small "Deleted by …" under it. The sender deleting it too removes it for good.
+    peer_deleted_at = models.DateTimeField(null=True, blank=True)
 
     def __str__(self):
         return f"{self.sender}: {self.text[:40] or self.media_kind}"
