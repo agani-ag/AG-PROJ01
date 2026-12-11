@@ -177,7 +177,7 @@ def chat_search(request, chat_id):
     q = _query(request)
     if not q:
         return JsonResponse({"ids": []})
-    ids = list(PesuMessage.objects.filter(chat=chat).filter(_words(q)).filter(pesu.visible_to(me_)).order_by("-id")
+    ids = list(PesuMessage.objects.filter(chat=chat).filter(_words(q)).filter(pesu.visible_to(request.pesu)).order_by("-id")
                .values_list("id", flat=True)[:IN_CHAT_RESULTS])
     return JsonResponse({"ids": ids})
 

@@ -25,6 +25,8 @@ RELEASES = [
                  # Talk group chats, Call · Message · WhatsApp reminders; TVs and car screens back (portrait optional)
     ("13", 18),  # Own Songs: Music → Online (Released / Demos), kept copies, play counts (30 s, offline later),
                  # new covers / MP3s reach phones; lyrics from the song file; Replace in Cloud
+    ("14", 19),  # Talk: reply, reactions, forward, search, link cards, GIFs (sent as MP4; Giphy / Tenor / Gifer),
+                 # location, words with any attachment, delete for me ("Deleted by …"); SyncUp Support row
 ]
 
 

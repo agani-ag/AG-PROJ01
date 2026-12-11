@@ -488,11 +488,32 @@ class LifecycleTests(PesuCase):
         mid = PesuMessage.objects.get(chat_id=chat_id).id
         r = self.call("post", f"pesu/chats/{chat_id}/messages/{mid}/edit", {"text": "hello there"}, headers=ha)
         self.assertEqual((r.status_code, r.json()["message"]["text"], r.json()["message"]["edited"]), (200, "hello there", True))
-        # Not theirs to change.
-        self.assertEqual(self.call("post", f"pesu/chats/{chat_id}/messages/{mid}/delete", headers=hb).status_code, 404)
+        # Not theirs to edit.
+        self.assertEqual(self.call("post", f"pesu/chats/{chat_id}/messages/{mid}/edit", {"text": "x"}, headers=hb).status_code, 404)
         self.assertEqual(self.call("post", f"pesu/chats/{chat_id}/messages/{mid}/delete", headers=ha).json()["deleted"], mid)
         self.assertFalse(PesuMessage.objects.filter(pk=mid).exists())  # gone for both, for good
         self.assertEqual(self.call("post", f"pesu/chats/{chat_id}/messages/{mid}/edit", {"text": "x"}, headers=ha).status_code, 404)
+
+
+    def test_they_delete_my_message_on_their_side(self):
+        # User, 11 Dec 2026: B deletes A's message → gone from B's chat only; A keeps it with "Deleted by B".
+        ha, a, _ = self.anon("A")
+        hb, b, _ = self.anon("B")
+        chat_id = self.start_chat(ha, b, "hello").json()["chat"]["id"]
+        self.call("post", f"pesu/chats/{chat_id}/accept", headers=hb)
+        mid = PesuMessage.objects.get(chat_id=chat_id).id
+        r = self.call("post", f"pesu/chats/{chat_id}/messages/{mid}/delete", headers=hb)
+        self.assertEqual((r.status_code, r.json()["deleted"], r.json()["mine"]), (200, mid, False))
+        self.assertTrue(PesuMessage.objects.filter(pk=mid).exists())  # A still has it
+        self.assertEqual([m["id"] for m in self.call("get", f"pesu/chats/{chat_id}", headers=hb).json()["messages"]], [])
+        mine = self.call("get", f"pesu/chats/{chat_id}", headers=ha).json()["messages"]
+        self.assertEqual([(m["id"], m["peer_deleted"]) for m in mine], [(mid, True)])
+        # Their list no longer shows it as the last message; A deleting it too removes it for good.
+        last = [c for c in self.call("get", "pesu/chats", headers=hb).json()["chats"] if c["id"] == chat_id]
+        self.assertTrue(not last or not last[0].get("last"))
+        self.assertEqual(self.call("post", f"pesu/chats/{chat_id}/messages/{mid}/delete", headers=hb).status_code, 404)
+        self.assertEqual(self.call("post", f"pesu/chats/{chat_id}/messages/{mid}/delete", headers=ha).json()["deleted"], mid)
+        self.assertFalse(PesuMessage.objects.filter(pk=mid).exists())
 
 
 def Q_between(x, y):
