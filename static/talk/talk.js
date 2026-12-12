@@ -84,6 +84,8 @@
     logout: "M17 7l-1.41 1.41L18.17 11H8v2h10.17l-2.58 2.58L17 17l5-5zM4 5h8V3H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h8v-2H4z",
     support: "M21 12.22C21 6.73 16.74 3 12 3c-4.69 0-9 3.65-9 9.28-.6.34-1 .98-1 1.72v2c0 1.1.9 2 2 2h1v-6.1c0-3.87 3.13-7 7-7s7 3.13 7 7V19h-8v2h8c1.1 0 2-.9 2-2v-1.22c.59-.31 1-.92 1-1.64v-2.3c0-.7-.41-1.31-1-1.62zM8 13a1 1 0 1 0 2 0 1 1 0 1 0-2 0zm6 0a1 1 0 1 0 2 0 1 1 0 1 0-2 0zm4-1.97C17.52 8.18 15.04 6 12.05 6c-3.03 0-6.29 2.51-6.03 6.45 2.47-1.01 4.33-3.21 4.86-5.89 1.31 2.63 4 4.44 7.12 4.47z",
     verified: "M23 12l-2.44-2.79.34-3.69-3.61-.82-1.89-3.2L12 2.96 8.6 1.5 6.71 4.69 3.1 5.5l.34 3.7L1 12l2.44 2.79-.34 3.7 3.61.82L8.6 22.5l3.4-1.47 3.4 1.46 1.89-3.19 3.61-.82-.34-3.69L23 12zm-12.91 4.72l-3.8-3.81 1.48-1.48 2.32 2.33 5.85-5.87 1.48 1.48-7.33 7.35z",
+    lock: "M18 8h-1V6A5 5 0 0 0 7 6v2H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V10a2 2 0 0 0-2-2zM9 6a3 3 0 0 1 6 0v2H9V6zm9 14H6V10h12v10zm-6-3a2 2 0 1 0 0-4 2 2 0 0 0 0 4z",
+    lockOpen: "M18 8h-1V6A5 5 0 0 0 7.1 5h2.07A3 3 0 0 1 15 6v2H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V10a2 2 0 0 0-2-2zm0 12H6V10h12v10zm-6-3a2 2 0 1 0 0-4 2 2 0 0 0 0 4z",
     newChat: "M20 2H4a2 2 0 0 0-2 2v18l4-4h14a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2zm-3 9h-4v4h-2v-4H7V9h4V5h2v4h4z",
   };
   function iconBtn(name, title, onclick) {
@@ -390,6 +392,8 @@
       open: null, thread: null, query: "", found: null, online: {},
       // SyncUp Support (the chat with admin) among the chats, like the phone: signed in, not an agent, chat on.
       support: !!state.support, sup: null, agentsOn: false,
+      // Locked chats (user, 12 Dec 2026): out of the list until opened with the Talk chat PIN; [lockView] = showing them.
+      lockOpen: false, lockView: false, hiddenAt: 0,
     };
     buildApp();
     refreshList();
@@ -400,7 +404,11 @@
     document.addEventListener("visibilitychange", onVisible);
   }
   function onVisible() {
-    if (!S || document.hidden) return;
+    if (!S) return;
+    if (document.hidden) { S.hiddenAt = Date.now(); return; }
+    // Away for over a minute: the locked chats close again.
+    if (S.lockOpen && S.hiddenAt && Date.now() - S.hiddenAt > 60000) relock();
+    S.hiddenAt = 0;
     refreshList();
     if (S.thread) S.thread.poll();
   }
@@ -489,12 +497,20 @@
     var n = unreadTotal();
     document.title = (n ? "(" + n + ") " : "") + "SyncUp Talk";
     if (S.found) return drawFound();
+    if (S.lockView) return drawLocked();
     var rows = [];
+    var locked = S.chats.filter(function (c) { return c.locked; });
+    // "Locked chats": one row on top, no names or counts (user chose: shown on the web, opened with the same PIN).
+    if (locked.length) rows.push(h("div", { class: "row locked-row", onclick: openLocked },
+      h("div", { class: "avatar lock" }, svg(ICON.lock)),
+      h("div", { class: "mid" }, h("div", { class: "top" }, h("span", { class: "name", text: "Locked chats" })),
+        h("div", { class: "last" }, h("span", { class: "t", text: locked.some(function (c) { return c.unread; }) ? "New messages" : "Open with your Talk chat PIN" }),
+          locked.some(function (c) { return c.unread; }) ? h("span", { class: "badge dot-badge" }) : null))));
     if (S.requests.length) {
       rows.push(h("div", { class: "section", text: "Requests" }));
       S.requests.forEach(function (c) { rows.push(chatRow(c, true)); });
     }
-    var items = S.chats.map(function (c) { return { at: c.at_ms, row: function () { return chatRow(c); } }; })
+    var items = S.chats.filter(function (c) { return !c.locked; }).map(function (c) { return { at: c.at_ms, row: function () { return chatRow(c); } }; })
       .concat(S.groups.map(function (g) { return { at: g.at_ms, row: function () { return groupRow(g); } }; }))
       .concat(S.support ? [{ at: (S.sup && S.sup.last && S.sup.last.at_ms) || 0, row: supportRow }] : [])
       .sort(function (a, b) { return b.at - a.at; });
@@ -504,6 +520,38 @@
       S.loaded ? h("button", { class: "btn", text: "Start a chat", onclick: newChat }) : null));
     el.list.replaceChildren.apply(el.list, rows);
   }
+
+  function drawLocked() {
+    var rows = [h("div", { class: "section locked-head" },
+      h("button", { class: "icon-btn", title: "Back to all chats", onclick: function () { S.lockView = false; drawList(); } }, svg(ICON.back)),
+      h("span", { class: "grow", text: "Locked chats" }),
+      h("button", { class: "btn ghost with-ic", onclick: relock }, svg(ICON.lock), "Lock"))];
+    var list = S.chats.filter(function (c) { return c.locked; });
+    list.forEach(function (c) { rows.push(chatRow(c)); });
+    if (!list.length) rows.push(h("div", { class: "empty", style: "padding:30px" }, h("p", { text: "No locked chats." })));
+    el.list.replaceChildren.apply(el.list, rows);
+  }
+  function relock() {
+    if (!S) return;
+    S.lockOpen = false; S.lockView = false;
+    if (S.thread && S.thread.type === "chat" && S.thread.chat && S.thread.chat.locked) { S.thread.close(); S.thread = null; S.open = null; drawEmpty(); }
+    drawList();
+  }
+  // The Talk chat PIN (set on the phone: Talk settings, then Locked chats). [then]: what to do once it's right.
+  function askPin(then) {
+    if (S.lockOpen) return then();
+    var input = h("input", { type: "password", inputmode: "numeric", autocomplete: "off", maxlength: 6, placeholder: "PIN", class: "pin-in" });
+    var go = function (close) {
+      var pin = input.value.trim();
+      if (!/^\d{4,6}$/.test(pin)) return toast("Type your 4 to 6 number PIN.");
+      call("POST", "pesu/lock/check", { pin: pin }).then(function () { close(); S.lockOpen = true; then(); })
+        .catch(function (e) { input.value = ""; toast(e.message); });
+    };
+    var closer = dialog("Locked chats", "Type your Talk chat PIN. Forgot it? Reset it on your phone: Talk settings, then Locked chats.", [input], "Open", go);
+    input.addEventListener("keydown", function (ev) { if (ev.key === "Enter") { ev.preventDefault(); go(closer); } });
+    setTimeout(function () { input.focus(); }, 50);
+  }
+  function openLocked() { askPin(function () { S.lockView = true; drawList(); }); }
 
   function chatRow(c, request) {
     var on = S.open && S.open.type === "chat" && S.open.id === c.id;
@@ -552,7 +600,7 @@
     var q = el.search.value.trim();
     if (q.length < 2) { S.found = null; drawList(); return; }
     searchWait = setTimeout(function () {
-      call("GET", "pesu/search", { q: q }).then(function (d) { if (S && el.search.value.trim() === q) { S.found = d; drawList(); } }).catch(function (e) { toast(e.message); });
+      call("GET", "pesu/search", { q: q, locked: S.lockOpen ? 1 : undefined }).then(function (d) { if (S && el.search.value.trim() === q) { S.found = d; drawList(); } }).catch(function (e) { toast(e.message); });
     }, 350);
   }
 
@@ -593,6 +641,8 @@
   // ---------------------------------------------------------------------------------------------- a chat
   function openChat(type, id, jumpTo) {
     if (!S) return;
+    var lc = type === "chat" && S.chats.find(function (x) { return x.id === id && x.locked; });
+    if (lc && !S.lockOpen) return askPin(function () { S.lockView = true; openChat(type, id, jumpTo); });
     if (S.thread) S.thread.close();
     S.open = { type: type, id: id };
     S.thread = type === "support" ? new SupportThread() : new Thread(type, id);
@@ -1190,6 +1240,7 @@
     menu(ev.currentTarget, [
       ["Contact info", function () { self.info(); }, false, "info"],
       ["Search", function () { self.openFind(); }, false, "search"],
+      [c.locked ? "Unlock chat" : "Lock chat", function () { self.setLocked(!c.locked); }, false, c.locked ? "lockOpen" : "lock"],
       [c.blocked ? "Unblock" : "Block", function () { self.block(!c.blocked); }, false, "block"],
       ["Report", function () { self.report(); }, true, "flag"],
       ["Delete chat", function () {
@@ -1198,6 +1249,19 @@
         });
       }, true],
     ]);
+  };
+  T.setLocked = function (on) {
+    var self = this;
+    if (on && !(S.me && S.me.lock_pin)) return toast("Set a Talk chat PIN on your phone first: Talk settings, then Locked chats.");
+    var go = function () {
+      call("POST", self.url("/lock"), { locked: on }).then(function () {
+        if (self.chat) self.chat.locked = on;
+        if (on) { S.lockOpen = true; S.lockView = true; }
+        toast(on ? "Chat locked. Find it under Locked chats." : "Chat unlocked.");
+        refreshList();
+      }).catch(function (e) { toast(e.message); });
+    };
+    on ? go() : askPin(go);
   };
   T.action = function (what) {
     var self = this;
@@ -1680,6 +1744,13 @@
     var title = "Talk", who = "";
     if (type === "chat") {
       var c = S.chats.concat(S.requests).find(function (x) { return x.id === id; });
+      if (c && c.locked) {
+        try {
+          var nl = new Notification("Talk", { body: "You got 1 new message", tag: "talk-locked", icon: root.ownerDocument.querySelector("link[rel=icon]").href });
+          nl.onclick = function () { window.focus(); openChat("chat", id); nl.close(); };
+        } catch (e) { /* service-worker-only browsers */ }
+        return;
+      }
       title = c ? label(c.peer) : "New message";
     } else {
       var g = S.groups.find(function (x) { return x.id === id; });

@@ -7,6 +7,7 @@ from . import pesu
 from . import people
 from . import talk_groups
 from . import talk_more
+from . import talk_lock
 from . import live
 from . import drops
 from . import radio
@@ -90,6 +91,10 @@ urlpatterns = [
     path("pesu/chats/<int:chat_id>/accept", pesu.accept, name="app_pesu_accept"),
     path("pesu/chats/<int:chat_id>/decline", pesu.decline, name="app_pesu_decline"),
     path("pesu/chats/<int:chat_id>/hide", pesu.hide, name="app_pesu_hide"),
+    path("pesu/chats/<int:chat_id>/lock", talk_lock.lock_chat, name="app_pesu_lock_chat"),
+    path("pesu/lock/pin", talk_lock.set_pin, name="app_pesu_lock_pin"),
+    path("pesu/lock/check", talk_lock.check, name="app_pesu_lock_check"),
+    path("pesu/lock/reset", talk_lock.reset, name="app_pesu_lock_reset"),
     path("pesu/chats/<int:chat_id>/report", pesu.report, name="app_pesu_report"),
     path("pesu/block", pesu.block, name="app_pesu_block"),
     path("pesu/unblock", pesu.unblock, name="app_pesu_unblock"),

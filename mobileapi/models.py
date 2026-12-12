@@ -1574,6 +1574,9 @@ class PesuUser(models.Model):
     battery_ping_at = models.DateTimeField(null=True, blank=True)
     # Talk on the web (talk_web.py): a linked browser logs out after this many days without use; 0 = never by itself.
     web_stay_days = models.PositiveSmallIntegerField(default=30)
+    # Locked chats (user, 12 Dec 2026 — talk_lock.py): Talk's own PIN (a password hash; empty = none set), apart from
+    # SyncUp's App lock. The phone may open them with the fingerprint instead; the web asks for this PIN.
+    lock_pin = models.CharField(max_length=128, blank=True, default="")
 
     def __str__(self):
         return self.shown_code
@@ -1624,6 +1627,10 @@ class PesuChat(models.Model):
     b_read = models.BigIntegerField(default=0)
     a_hidden = models.BooleanField(default=False)  # taken off their list (back with the next message)
     b_hidden = models.BooleanField(default=False)
+    # Locked by that side (talk_lock.py): kept out of the list until unlocked with the PIN; notices say only
+    # "1 new message".
+    a_locked = models.BooleanField(default=False)
+    b_locked = models.BooleanField(default=False)
 
     class Meta:
         indexes = [models.Index(fields=["a", "b"])]

@@ -137,6 +137,9 @@ def search(request):
         return JsonResponse({"chats": [], "groups": [], "messages": []})
     blocked = pesu._blocked_ids(me_)
     chats = list(_my_chats(me_, blocked).order_by("-last_at")[:300])
+    # Locked chats (talk_lock) only once they're open on that phone or browser (?locked=1).
+    if request.GET.get("locked") != "1":
+        chats = [c for c in chats if not (c.a_locked if c.a_id == me_.id else c.b_locked)]
     code_q = pesu.clean_code(q) or q.replace("-", "").upper()
     chat_hits = []
     for c in chats:

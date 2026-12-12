@@ -236,6 +236,8 @@ def me_dict(user, account=None):
         "agreed": user.adult_at is not None, "active": reachable(user),
         # Battery sharing (talk_battery): "on" (everyone, by default) or "off".
         "battery_share": "on" if talk_battery.sharing(user) else "off",
+        # Locked chats (talk_lock): whether a Talk chat PIN is set.
+        "lock_pin": bool(user.lock_pin),
     }
 
 
@@ -285,6 +287,7 @@ def chat_dict(chat, me, last=None, unread=0, blocked=None):
         "peer": person_dict(peer), "blocked": peer.id in blocked,
         "last": _preview(last, me) if last else None, "unread": unread, "at_ms": _ms(chat.last_at),
         "peer_read": chat.b_read if chat.a_id == me.id else chat.a_read,
+        "locked": chat.a_locked if chat.a_id == me.id else chat.b_locked,
     }
 
 
@@ -308,10 +311,14 @@ def nudge(user, chat, what, live_too=True, extra=None):
     through SyncUp Live to the open ones, and a silent push for the rest. Never fails a request."""
     if user.banned_at:
         return
+    # A chat they locked: their phones and browsers say only "1 new message" (talk_lock).
+    locked = bool(chat.a_locked if chat.a_id == user.id else chat.b_locked)
     if live_too:
-        live.publish(f"pesu:{user.code}", {"kind": "pesu", "chat": chat.id, "what": what}, timeout=live.FAST)
+        live.publish(f"pesu:{user.code}", {"kind": "pesu", "chat": chat.id, "what": what, "locked": locked}, timeout=live.FAST)
     try:
         data = {"type": "pesu", "chat": str(chat.id), "what": what}
+        if locked:
+            data["locked"] = "1"
         data.update({k: str(v) for k, v in (extra or {}).items()})
         fcm.send_silent(_tokens(user), data, priority="high")
     except Exception as e:  # noqa: BLE001 — Firebase not set up locally, network trouble…
@@ -874,7 +881,8 @@ def _post(me_, chat, body, copied=None):
     # once, no fetch — and to my own other phones; then a silent push for phones that aren't open.
     live.publish_many([
         (None if peer.banned_at else f"pesu:{peer.code}", {"kind": "pesu", "chat": chat.id, "what": what,
-                                                          "msg": message_dict(msg, peer)}),
+                                                          "msg": message_dict(msg, peer),
+                                                          "locked": chat.a_locked if chat.a_id == peer.id else chat.b_locked}),
         (f"pesu:{me_.code}", {"kind": "pesu", "chat": chat.id, "what": "sent", "msg": message_dict(msg, me_)}),
     ])
     nudge(peer, chat, what, live_too=False)
