@@ -5,8 +5,15 @@
   --hover: #eef2f8; --chip: #e8eefc; --danger: #dc2626; --ok: #16a34a; --amber: #d97706; --shadow: 0 8px 30px rgba(15, 23, 42, .12);
   color-scheme: light;
 }
+/* Dark: the browser's own setting ("System"), or ⋮ → Theme → Dark (data-theme on <html>, user, 12 Dec 2026). */
+:root[data-theme="dark"] {
+  --bg: #000000; --panel: #0d0f14; --panel2: #151922; --line: #232a36; --text: #e8edf5; --muted: #94a3b8;
+  --primary: #5b8cff; --on-primary: #0b1020; --mine: #2f5fd8; --on-mine: #ffffff; --theirs: #1a1f2a; --on-theirs: #e8edf5;
+  --hover: #161b25; --chip: #1c2638; --shadow: 0 8px 30px rgba(0, 0, 0, .6);
+  color-scheme: dark;
+}
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --bg: #000000; --panel: #0d0f14; --panel2: #151922; --line: #232a36; --text: #e8edf5; --muted: #94a3b8;
     --primary: #5b8cff; --on-primary: #0b1020; --mine: #2f5fd8; --on-mine: #ffffff; --theirs: #1a1f2a; --on-theirs: #e8edf5;
     --hover: #161b25; --chip: #1c2638; --shadow: 0 8px 30px rgba(0, 0, 0, .6);
@@ -231,3 +238,27 @@ a { color: var(--primary); }
   caret-color: transparent; font-size: 16px; }
 .pin-err { color: var(--danger); font-size: 13px; min-height: 18px; margin-top: 6px; }
 .menu button .batt-glyph { width: 22px; height: 11px; color: var(--muted); }
+
+/* ---- emoji panel (above the message box) ---- */
+.icon-btn.on { color: var(--primary); background: var(--chip); }
+.emoji-panel { background: var(--panel2); border-radius: 16px; height: 280px; display: flex; flex-direction: column; margin: 0 4px 8px; overflow: hidden; }
+.emoji-tabs { display: flex; gap: 4px; padding: 8px 8px 4px; overflow-x: auto; flex: 0 0 auto; scrollbar-width: none; }
+.emoji-tabs button { border: 0; background: transparent; color: var(--muted); border-radius: 999px; padding: 5px 11px; font-size: 13px; white-space: nowrap; }
+.emoji-tabs button:hover { background: var(--hover); }
+.emoji-tabs button.on { background: var(--chip); color: var(--primary); font-weight: 500; }
+.emoji-grid { flex: 1; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(42px, 1fr)); align-content: start; padding: 4px 8px 8px; }
+.emoji-grid button { height: 42px; border: 0; background: transparent; border-radius: 10px; font-size: 25px; line-height: 1; padding: 0;
+  font-family: "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif; }
+.emoji-grid button:hover { background: var(--hover); }
+.emoji-none { grid-column: 1 / -1; color: var(--muted); text-align: center; padding: 60px 12px; }
+
+/* ---- GIF dialog ---- */
+.gif-pick { display: flex; flex-direction: column; gap: 10px; }
+.gif-find { display: flex; gap: 4px; align-items: center; }
+.gif-find input { flex: 1; min-width: 0; }
+.gif-help { font-size: 13px; margin: 0 !important; }
+.gif-note { color: var(--amber) !important; font-size: 13px; margin: 0 !important; }
+.gif-preview { align-self: center; max-width: 100%; }
+.gif-preview img, .gif-preview video { max-width: 100%; max-height: 240px; border-radius: 12px; display: block; background: var(--panel2); }
+.gif-file { display: inline-flex; align-items: center; gap: 8px; align-self: flex-start; padding-left: 4px; }
+.gif-file svg { width: 20px; height: 20px; fill: currentColor; }

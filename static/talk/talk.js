@@ -15,6 +15,16 @@
   var token = "";
   try { token = localStorage.getItem(KEY) || ""; } catch (e) { /* private mode: link every visit */ }
 
+  // Theme (⋮ → Theme, user, 12 Dec 2026): System (the browser's own), Light or Dark — kept in this browser, set
+  // before anything is drawn.
+  var THEME_KEY = "syncup_talk_theme";
+  function themeNow() { try { return localStorage.getItem(THEME_KEY) || "system"; } catch (e) { return "system"; } }
+  function applyTheme(t) {
+    if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t);
+    else document.documentElement.removeAttribute("data-theme");
+  }
+  applyTheme(themeNow());
+
   // ================================================================================================ small helpers
   function h(tag, props) {
     var el = document.createElement(tag);
@@ -84,6 +94,8 @@
     logout: "M17 7l-1.41 1.41L18.17 11H8v2h10.17l-2.58 2.58L17 17l5-5zM4 5h8V3H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h8v-2H4z",
     support: "M21 12.22C21 6.73 16.74 3 12 3c-4.69 0-9 3.65-9 9.28-.6.34-1 .98-1 1.72v2c0 1.1.9 2 2 2h1v-6.1c0-3.87 3.13-7 7-7s7 3.13 7 7V19h-8v2h8c1.1 0 2-.9 2-2v-1.22c.59-.31 1-.92 1-1.64v-2.3c0-.7-.41-1.31-1-1.62zM8 13a1 1 0 1 0 2 0 1 1 0 1 0-2 0zm6 0a1 1 0 1 0 2 0 1 1 0 1 0-2 0zm4-1.97C17.52 8.18 15.04 6 12.05 6c-3.03 0-6.29 2.51-6.03 6.45 2.47-1.01 4.33-3.21 4.86-5.89 1.31 2.63 4 4.44 7.12 4.47z",
     verified: "M23 12l-2.44-2.79.34-3.69-3.61-.82-1.89-3.2L12 2.96 8.6 1.5 6.71 4.69 3.1 5.5l.34 3.7L1 12l2.44 2.79-.34 3.7 3.61.82L8.6 22.5l3.4-1.47 3.4 1.46 1.89-3.19 3.61-.82-.34-3.69L23 12zm-12.91 4.72l-3.8-3.81 1.48-1.48 2.32 2.33 5.85-5.87 1.48 1.48-7.33 7.35z",
+    clearAll: "M5 13h14v-2H5v2zm-2 4h14v-2H3v2zM7 7v2h14V7H7z",
+    theme: "M20 15.31 23.31 12 20 8.69V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69zM12 18V6c3.31 0 6 2.69 6 6s-2.69 6-6 6z",
     lock: "M18 8h-1V6A5 5 0 0 0 7 6v2H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V10a2 2 0 0 0-2-2zM9 6a3 3 0 0 1 6 0v2H9V6zm9 14H6V10h12v10zm-6-3a2 2 0 1 0 0-4 2 2 0 0 0 0 4z",
     lockOpen: "M18 8h-1V6A5 5 0 0 0 7.1 5h2.07A3 3 0 0 1 15 6v2H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V10a2 2 0 0 0-2-2zm0 12H6V10h12v10zm-6-3a2 2 0 1 0 0-4 2 2 0 0 0 0 4z",
     newChat: "M20 2H4a2 2 0 0 0-2 2v18l4-4h14a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2zm-3 9h-4v4h-2v-4H7V9h4V5h2v4h4z",
@@ -465,11 +477,24 @@
   }
 
   function sideMenu(ev) {
-    menu(ev.currentTarget, [
+    var at = ev.currentTarget;
+    menu(at, [
       ["New chat", newChat, false, "newChat"],
       window.Notification && Notification.permission !== "granted" ? ["Turn on notifications", askNotify, false, "bell"] : null,
+      ["Theme", function () { setTimeout(function () { themeMenu(at); }, 0); }, false, "theme"],
       ["Log out of this browser", logOut, true, "logout"],
     ]);
+  }
+
+  // System, Light or Dark: a tick on the one in use.
+  function themeMenu(at) {
+    var now = themeNow();
+    menu(at, [["system", "System default"], ["light", "Light"], ["dark", "Dark"]].map(function (o) {
+      return [o[1], function () {
+        try { if (o[0] === "system") localStorage.removeItem(THEME_KEY); else localStorage.setItem(THEME_KEY, o[0]); } catch (e) { /* private mode */ }
+        applyTheme(o[0]);
+      }, false, now === o[0] ? "tick" : null];
+    }));
   }
 
   function askNotify() {
@@ -968,9 +993,10 @@
     this.fileIn = h("input", { type: "file", class: "hidden", onchange: function () { var f = self.fileIn.files[0]; self.fileIn.value = ""; if (f) self.sendFile(f, self.fileKind); } });
     this.recBar = h("div", { class: "recbar hidden" }, h("span", { class: "dot" }), h("span", { class: "rt", text: "0:00" }),
       h("span", { style: "flex:1" }), h("button", { class: "btn ghost", text: "Cancel", onclick: function () { self.stopRecording(false); } }));
+    this.emoji = emojiPicker(this.box, function () { self.grow(); self.typed(); });
     var line = h("div", { class: "line" },
-      iconBtn("clip", "Attach", function (ev) { self.attachMenu(ev); }), this.box, this.recBar, this.fileIn, this.sendBtn);
-    var wrap = h("div", { class: "compose" }, this.replying, this.uploadBar, line);
+      this.emoji.button, iconBtn("clip", "Attach", function (ev) { self.attachMenu(ev); }), this.box, this.recBar, this.fileIn, this.sendBtn);
+    var wrap = h("div", { class: "compose" }, this.replying, this.uploadBar, this.emoji.panel, line);
     // Drop files onto the chat to send them.
     this.msgs.addEventListener("dragover", function (ev) { ev.preventDefault(); });
     this.msgs.addEventListener("drop", function (ev) { ev.preventDefault(); var f = ev.dataTransfer.files[0]; if (f) self.sendFile(f); });
@@ -1060,12 +1086,98 @@
     function pick(kind, accept) { self.fileKind = kind; self.fileIn.accept = accept; self.fileIn.click(); }
     menu(ev.currentTarget, [
       ["Photos & videos", function () { pick(null, "image/*,video/*"); }, false, "image"],
-      ["GIF", function () { pick("gif", "image/gif,video/mp4"); }, false, "gif"],
+      ["GIF", function () { self.gifDialog(function () { pick("gif", "image/gif,video/mp4"); }); }, false, "gif"],
       ["Audio", function () { pick("audio", "audio/*"); }, false, "audio"],
       ["Document", function () { pick("file", ""); }, false, "file"],
       ["Location", function () { self.location(); }, false, "pin"],
     ]);
   };
+
+  // GIF (user, 12 Dec 2026): find one on Giphy / Tenor in a new tab, then paste or drag its link here; or pick a GIF
+  // file from this computer. (A search inside this page would need a Giphy / Tenor API key.)
+  T.gifDialog = function (fromComputer) {
+    var self = this, chosen = null, close;
+    var words = h("input", { type: "text", placeholder: "What GIF? (e.g. happy birthday)", "aria-label": "GIF search words",
+      onkeydown: function (ev) { if (ev.key === "Enter") { ev.preventDefault(); site("giphy"); } } });
+    var link = h("input", { type: "text", placeholder: "Paste the GIF's link here", "aria-label": "GIF link", oninput: check });
+    var preview = h("div", { class: "gif-preview hidden" });
+    var note = h("p", { class: "gif-note hidden" });
+    function site(which) {
+      var q = words.value.trim().replace(/\s+/g, "-");
+      var url = which === "giphy" ? (q ? "https://giphy.com/search/" + encodeURIComponent(q) : "https://giphy.com/")
+        : (q ? "https://tenor.com/search/" + encodeURIComponent(q) + "-gifs" : "https://tenor.com/");
+      window.open(url, "_blank", "noopener");
+      link.focus();
+    }
+    function say(text) { note.textContent = text || ""; note.classList.toggle("hidden", !text); }
+    function check() {
+      var raw = link.value.trim();
+      chosen = gifLink(raw);
+      preview.replaceChildren();
+      preview.classList.toggle("hidden", !chosen);
+      if (!raw) return say("");
+      if (!chosen) {
+        return say(/tenor\.com\/view\//i.test(raw)
+          ? "That's Tenor's page. Right-click the GIF there, choose \"Copy image address\", and paste that."
+          : "That link isn't a GIF. Right-click the GIF, choose \"Copy image address\", and paste that.");
+      }
+      say("");
+      var shown = chosen;
+      var bad = function () { if (chosen === shown) { chosen = null; preview.classList.add("hidden"); say("That GIF didn't open. Try copying its image address again."); } };
+      preview.appendChild(shown.mp4
+        ? h("video", { src: shown.url, autoplay: true, loop: true, muted: true, playsinline: true, onerror: bad })
+        : h("img", { src: shown.url, alt: "GIF", onerror: bad }));
+      var v = preview.querySelector("video"); if (v) { v.muted = true; v.play().catch(function () { }); }
+    }
+    var body = h("div", { class: "gif-pick" },
+      h("div", { class: "gif-find" }, words,
+        h("button", { class: "btn ghost", text: "Giphy", title: "Find it on Giphy (new tab)", onclick: function () { site("giphy"); } }),
+        h("button", { class: "btn ghost", text: "Tenor", title: "Find it on Tenor (new tab)", onclick: function () { site("tenor"); } })),
+      h("p", { class: "gif-help", text: "Open the GIF you like, right-click it and choose \"Copy image address\" (or drag it into this box), then paste it below." }),
+      link, note, preview,
+      h("button", { class: "btn ghost gif-file", onclick: function () { close(); fromComputer(); } }, svg(ICON.file), "Choose a GIF from this computer"));
+    close = dialog("Send a GIF", null, body, "Send", function (done) {
+      if (!chosen) { say(link.value.trim() ? note.textContent || "That link isn't a GIF." : "Paste a GIF's link first."); return link.focus(); }
+      done();
+      self.sendGifLink(chosen.url);
+    });
+    // A GIF dragged in from the other tab (its link), or a GIF file dragged from the computer.
+    var box = body.parentNode;
+    box.addEventListener("dragover", function (ev) { ev.preventDefault(); });
+    box.addEventListener("drop", function (ev) {
+      ev.preventDefault();
+      var f = ev.dataTransfer.files && ev.dataTransfer.files[0];
+      if (f) { close(); return self.sendFile(f, /gif|mp4/.test(f.type) ? "gif" : undefined); }
+      var u = (ev.dataTransfer.getData("text/uri-list") || ev.dataTransfer.getData("text/plain") || "").split(/\s+/)[0];
+      if (u) { link.value = u; check(); }
+    });
+    setTimeout(function () { words.focus(); }, 0);
+  };
+
+  // A GIF from its link: Cloudinary fetches it itself (nothing comes down to this computer) and keeps it as a looping MP4.
+  T.sendGifLink = function (url) {
+    var self = this;
+    var caption = this.box.value.trim();
+    this.box.value = ""; this.grow();
+    var reply = this.takeReply();
+    this.uploadBar.replaceChildren("Sending the GIF… ", h("progress"));
+    this.uploadBar.classList.remove("hidden");
+    var done = function () { self.uploadBar.classList.add("hidden"); };
+    call("POST", "pesu/media", { kind: "video", name: "gif", gif: true }).then(function (signed) {
+      return upload(signed, url, function () { }).then(function (result) {
+        var most = Math.min(GIF_MOST, signed.max_bytes);
+        if (result.bytes > most) throw new Error("That GIF is too big to send (up to " + Math.round(most / 1048576) + " MB).");
+        return result;
+      });
+    }).then(function (result) {
+      return self.post({ text: caption, media: { kind: "video", gif: true, result: result }, reply_to: reply ? reply.id : undefined });
+    }).then(done).catch(function (e) {
+      done();
+      if (caption && !self.box.value) { self.box.value = caption; self.grow(); }
+      toast(/upload didn't go through/.test(e.message || "") ? "That GIF couldn't be fetched from its site. Try another link, or download it and choose it from this computer." : (e.message || "Couldn't send it."));
+    });
+  };
+  var GIF_MOST = 10 * 1048576;  // as the phone
 
   // A photo is made smaller first (like the app): at most 1600 px, JPEG.
   function shrink(file) {
@@ -1288,12 +1400,12 @@
             self.load(); refreshList(); toast("Chat cleared.");
           }).catch(function (e) { toast(e.message); });
         });
-      }, true, "trash"],
+      }, true, "clearAll"],
       ["Delete chat", function () {
         confirmBox("Delete this chat?", "It goes from your list. If they write again, it comes back.", "Delete", function () {
           self.action("hide").then(function () { S.thread = null; S.open = null; drawEmpty(); });
         });
-      }, true],
+      }, true, "trash"],
     ]);
   };
   T.setLocked = function (on) {
@@ -1542,7 +1654,8 @@
     this.attachBtn = iconBtn("image", "Send a photo", function () { self.fileIn.click(); });
     this.attachBtn.classList.add("hidden");
     var send = h("button", { class: "send", title: "Send", "aria-label": "Send", onclick: function () { self.sendText(); } }, svg(ICON.send));
-    return h("div", { class: "compose" }, this.uploadBar, h("div", { class: "line" }, this.attachBtn, this.box, this.fileIn, send));
+    this.emoji = emojiPicker(this.box, function () { var b = self.box; b.style.height = "auto"; b.style.height = Math.min(160, b.scrollHeight) + "px"; self.typed(); });
+    return h("div", { class: "compose" }, this.uploadBar, this.emoji.panel, h("div", { class: "line" }, this.attachBtn, this.emoji.button, this.box, this.fileIn, send));
   };
   ST.typed = function () {
     var now = Date.now();
@@ -1648,6 +1761,86 @@
     return close;
   }
   function confirmBox(title, text, okText, onOk) { dialog(title, text, null, okText, function (close) { close(); onOk(); }); }
+
+  // ================================================================================================ emoji
+  // The same emoji as the phone's picker (user, 11 Dec 2026: hands and people in the light skin tone).
+  var EMOJI_GROUPS = [["Smileys", "😀 😃 😄 😁 😆 😅 🤣 😂 🙂 🙃 😉 😊 😇 🥰 😍 🤩 😘 😗 😚 😙 😋 😛 😜 🤪 😝 🤑 🤗 🤭 🤫 🤔 🤐 🤨 😐 😑 😶 😏 😒 🙄 😬 🤥 😌 😔 😪 🤤 😴 😷 🤒 🤕 🤢 🤮 🤧 🥵 🥶 🥴 😵 🤯 🤠 🥳 😎 🤓 🧐 😕 😟 🙁 😮 😯 😲 😳 🥺 😦 😧 😨 😰 😥 😢 😭 😱 😖 😣 😞 😓 😩 😫 🥱 😤 😡 😠 🤬 😈 👿 💀 💩 🤡 👻 👽 🤖 😺 😸 😹 😻 😼 😽 🙀 😿 😾 🙈 🙉 🙊"], ["People & hands", "👍🏻 👎🏻 👌🏻 🤌🏻 🤏🏻 ✌🏻 🤞🏻 🤟🏻 🤘🏻 🤙🏻 👈🏻 👉🏻 👆🏻 👇🏻 ☝🏻 ✋🏻 🤚🏻 🖐🏻 🖖🏻 👋🏻 👏🏻 🙌🏻 👐🏻 🤲🏻 🤝 🙏🏻 ✍🏻 💅🏻 🤳🏻 💪🏻 🦵🏻 🦶🏻 👂🏻 👃🏻 🧠 👀 👁️ 👅 👄 💋 👶🏻 🧒🏻 👦🏻 👧🏻 🧑🏻 👨🏻 👩🏻 🧓🏻 👴🏻 👵🏻 🙋🏻 🙆🏻 🙅🏻 🤷🏻 🤦🏻 🙇🏻 💁🏻 🙎🏻 🙍🏻 💆🏻 💇🏻 🚶🏻 🏃🏻 💃🏻 🕺🏻 👯 🧘🏻 🛀🏻 👪 👫 👬 👭 💏 💑"], ["Hearts", "❤️ 🧡 💛 💚 💙 💜 🤎 🖤 🤍 💔 ❣️ 💕 💞 💓 💗 💖 💘 💝 💟 ♥️ 💌 💯 💢 💥 💫 💦 💨 🕳️ 💬 💭 💤 ✨ 🌟 ⭐ 🔥 🎉"], ["Animals & nature", "🐶 🐱 🐭 🐹 🐰 🦊 🐻 🐼 🐨 🐯 🦁 🐮 🐷 🐸 🐵 🐔 🐧 🐦 🐤 🦆 🦅 🦉 🦇 🐺 🐗 🐴 🦄 🐝 🐛 🦋 🐌 🐞 🐜 🦗 🕷️ 🦂 🐢 🐍 🦎 🐙 🦑 🦐 🦀 🐡 🐠 🐟 🐬 🐳 🐋 🦈 🐊 🐅 🐆 🦓 🦍 🐘 🦛 🦏 🐪 🐫 🦒 🐃 🐂 🐄 🐎 🐖 🐏 🐑 🐐 🦌 🐕 🐈 🐓 🦃 🦚 🦜 🦢 🕊️ 🐇 🐿️ 🌵 🎄 🌲 🌳 🌴 🌱 🌿 ☘️ 🍀 🍁 🍂 🍃 🌺 🌸 🌼 🌻 🌹 🥀 🌷 💐 🌞 🌝 🌛 🌙 🌎 🪐 ⚡ ☀️ 🌤️ ⛅ 🌥️ 🌦️ 🌧️ ⛈️ 🌩️ 🌨️ ❄️ ☃️ ⛄ 🌬️ 🌈 ☔ 🌊"], ["Food & drink", "🍏 🍎 🍐 🍊 🍋 🍌 🍉 🍇 🍓 🍈 🍒 🍑 🥭 🍍 🥥 🥝 🍅 🍆 🥑 🥦 🥬 🥒 🌶️ 🌽 🥕 🧄 🧅 🥔 🍠 🥐 🍞 🥖 🧀 🥚 🍳 🥞 🥓 🍗 🍖 🌭 🍔 🍟 🍕 🥪 🌮 🌯 🥗 🍝 🍜 🍲 🍛 🍣 🍱 🥟 🍤 🍙 🍚 🍘 🍥 🥮 🍢 🍡 🍧 🍨 🍦 🥧 🧁 🍰 🎂 🍮 🍭 🍬 🍫 🍿 🍩 🍪 🥜 🍯 🥛 ☕ 🍵 🧃 🥤 🍶 🍺 🍻 🥂 🍷 🥃 🍸 🍹 🧉 🧊 🥄 🍴 🍽️"], ["Activities", "⚽ 🏀 🏈 ⚾ 🥎 🎾 🏐 🏉 🥏 🎱 🏓 🏸 🏒 🏑 🥍 🏏 ⛳ 🏹 🎣 🥊 🥋 🎽 🛹 ⛸️ 🥌 🎿 ⛷️ 🏂 🏋️ 🤸 ⛹️ 🤺 🤾 🏌️ 🏇 🏊 🚴 🏆 🥇 🥈 🥉 🏅 🎖️ 🎗️ 🎫 🎟️ 🎪 🎭 🎨 🎬 🎤 🎧 🎼 🎹 🥁 🎷 🎺 🎸 🎻 🎲 ♟️ 🎯 🎳 🎮 🎰 🧩 🎈 🎁 🎀 🎊 🪅 🎆"], ["Travel & places", "🚗 🚕 🚙 🚌 🚎 🏎️ 🚓 🚑 🚒 🚐 🚚 🚛 🚜 🛵 🏍️ 🛺 🚲 🛴 🚨 🚔 🚍 🚘 🚖 🚡 🚠 🚟 🚃 🚋 🚞 🚝 🚄 🚅 🚈 🚂 🚆 🚇 🚊 🚉 ✈️ 🛫 🛬 🚀 🛸 🚁 🛶 ⛵ 🚤 🛥️ 🛳️ ⛴️ 🚢 ⚓ ⛽ 🚧 🚦 🚥 🗺️ 🗿 🗽 🗼 🏰 🏯 🏟️ 🎡 🎢 🎠 ⛲ ⛱️ 🏖️ 🏝️ 🏜️ 🌋 ⛰️ 🏔️ 🗻 🏕️ ⛺ 🏠 🏡 🏘️ 🏗️ 🏭 🏢 🏬 🏣 🏤 🏥 🏦 🏨 🏪 🏫 🏩 💒 🏛️ ⛪ 🕌 🛕 🕍 🕋 ⛩️ 🌅 🌄 🌠 🎇 🌇 🌆 🏙️ 🌃"], ["Objects", "⌚ 📱 💻 ⌨️ 🖥️ 🖨️ 🖱️ 💽 💾 💿 📀 📷 📸 📹 🎥 📞 ☎️ 📺 📻 🎙️ ⏰ ⏳ 📡 🔋 🔌 💡 🔦 🕯️ 💸 💵 💴 💶 💷 💰 💳 💎 ⚖️ 🔧 🔨 🛠️ ⛏️ 🔩 ⚙️ 🧱 🔫 💣 🔪 🗡️ ⚔️ 🛡️ 🔮 📿 💈 ⚗️ 🔭 🔬 💊 💉 🩸 🧬 🦠 🧪 🌡️ 🧹 🧺 🧻 🚽 🚿 🛁 🔑 🗝️ 🚪 🛋️ 🛏️ 🧸 🖼️ 🛍️ 🛒 🎁 ✉️ 📩 📦 🏷️ 📜 📃 📄 📑 📊 📈 📉 📆 📅 🗓️ 📇 🗃️ 🗳️ 🗄️ 📋 📁 📂 📰 📓 📔 📒 📕 📗 📘 📙 📚 📖 🔖 🔗 📎 📐 📏 📌 📍 ✂️ 🖊️ 🖋️ ✒️ 🖌️ 🖍️ 📝 ✏️ 🔍 🔎 🔏 🔐 🔒 🔓"], ["Symbols", "✅ ☑️ ✔️ ❌ ❎ ➕ ➖ ➗ ✖️ ♾️ ‼️ ⁉️ ❓ ❔ ❕ ❗ 〰️ ⚠️ 🚸 ⛔ 🚫 🔞 📵 🚭 ♻️ 🔰 🔱 ⭕ 🛑 💤 🆗 🆕 🆒 🆓 🆙 🆘 🔝 🔜 🔛 🔚 🔙 ⬆️ ↗️ ➡️ ↘️ ⬇️ ↙️ ⬅️ ↖️ ↕️ ↔️ ↩️ ↪️ 🔄 🔃 🎵 🎶 💲 ©️ ®️ ™️ 🔴 🟠 🟡 🟢 🔵 🟣 🟤 ⚫ ⚪ 🟥 🟧 🟨 🟩 🟦 🟪 🟫 ⬛ ⬜ 🔶 🔷 🔸 🔹 🔺 🔻 💠 🔘 🔳 🔲 🏁 🚩 🎌 🏴 🏳️ 🏳️‍🌈 🇮🇳"]];
+  var RECENT_KEY = "syncup_talk_emoji_recent";
+  function recentEmoji() { try { var r = JSON.parse(localStorage.getItem(RECENT_KEY) || "[]"); return Array.isArray(r) ? r : []; } catch (e) { return []; } }
+  function rememberEmoji(e) {
+    try {
+      var r = recentEmoji().filter(function (x) { return x !== e; });
+      r.unshift(e);
+      localStorage.setItem(RECENT_KEY, JSON.stringify(r.slice(0, 40)));
+    } catch (x) { /* private mode */ }
+  }
+  // The emoji button + its panel above the message box. Recent is always the first tab (opened first once there are
+  // some); the panel stays open while picking — the button again, or Escape in the box, closes it.
+  function emojiPicker(box, changed) {
+    var open = false, tab = 0, recent = [];
+    var tabs = h("div", { class: "emoji-tabs" });
+    var grid = h("div", { class: "emoji-grid" });
+    var panel = h("div", { class: "emoji-panel hidden" }, tabs, grid);
+    var btn = iconBtn("smile", "Emoji", function () { toggle(!open); });
+    // Pressing an emoji or a tab keeps the cursor where it is in the box.
+    panel.addEventListener("mousedown", function (ev) { ev.preventDefault(); });
+    function put(e) {
+      var a = box.selectionStart, b = box.selectionEnd;
+      if (a == null) box.value += e; else box.setRangeText(e, a, b, "end");
+      rememberEmoji(e);
+      changed();
+    }
+    function draw() {
+      var names = ["Recent"].concat(EMOJI_GROUPS.map(function (g) { return g[0].split(" & ")[0]; }));
+      tabs.replaceChildren.apply(tabs, names.map(function (n, i) {
+        return h("button", { class: i === tab ? "on" : "", text: n, title: i ? EMOJI_GROUPS[i - 1][0] : "Emoji you used",
+          onclick: function () { tab = i; draw(); grid.scrollTop = 0; } });
+      }));
+      var list = tab === 0 ? recent : EMOJI_GROUPS[tab - 1][1].split(" ");
+      if (!list.length) return grid.replaceChildren(h("div", { class: "emoji-none", text: "Emoji you use show here" }));
+      grid.replaceChildren.apply(grid, list.map(function (e) {
+        return h("button", { text: e, title: e, onclick: function () { put(e); } });
+      }));
+    }
+    function toggle(on) {
+      open = on;
+      panel.classList.toggle("hidden", !open);
+      btn.classList.toggle("on", open);
+      btn.title = open ? "Close emoji" : "Emoji";
+      if (open) {
+        recent = recentEmoji();  // read once per opening, so the list doesn't jump while picking
+        tab = recent.length ? 0 : 1;
+        draw();
+      }
+      box.focus();
+    }
+    box.addEventListener("keydown", function (ev) { if (ev.key === "Escape" && open) { ev.stopPropagation(); toggle(false); } });
+    return { button: btn, panel: panel, close: function () { if (open) toggle(false); } };
+  }
+
+  // ================================================================================================ GIF links
+  // A GIF's link, as the phone takes it: a Giphy page or file (by its ID, sent as Giphy's own MP4), a Gifer page, or
+  // any direct .gif / .mp4 / .webp file. Cloudinary fetches it itself and keeps it as a looping MP4.
+  function gifLink(raw) {
+    var s = (raw || "").trim(), u;
+    if (!/^https?:\/\//i.test(s)) return null;
+    try { u = new URL(s); } catch (e) { return null; }
+    var host = u.hostname.toLowerCase(), segs = u.pathname.split("/").filter(Boolean), id = null;
+    if (/(^|\.)giphy\.com$/.test(host)) {
+      if (["gifs", "stickers"].indexOf(segs[0]) >= 0 && segs[1]) id = segs[1].split("-").pop();
+      else if (segs.indexOf("media") >= 0) id = segs[segs.indexOf("media") + 1];
+      else if (segs[0] === "embed") id = segs[1];
+      else if (/^i\./.test(host) && segs.length) id = segs[segs.length - 1].replace(/\.[a-z0-9]+$/i, "");
+      if (id && /^v1\./.test(id)) id = segs[segs.indexOf("media") + 2];
+      return id && /^[A-Za-z0-9]{8,40}$/.test(id) ? { url: "https://media.giphy.com/media/" + id + "/giphy.mp4", mp4: true } : null;
+    }
+    if (/(^|\.)gifer\.com$/.test(host) && !/^i\./.test(host)) {
+      id = segs[segs.length - 1];
+      return id && /^[A-Za-z0-9]{2,12}$/.test(id) && /[A-Z0-9]/.test(id) ? { url: "https://i.gifer.com/" + id + ".gif", mp4: false } : null;
+    }
+    if (/\.(gif|mp4|webp)$/i.test(u.pathname)) return { url: s, mp4: /\.mp4$/i.test(u.pathname) };
+    return null;
+  }
 
   // ================================================================================================ live
   function startRelay() {
