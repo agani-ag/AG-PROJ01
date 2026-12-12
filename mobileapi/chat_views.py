@@ -12,7 +12,7 @@ import json
 from datetime import timedelta
 
 from django.core import signing
-from django.db.models import Count, Exists, Max, OuterRef, Q
+from django.db.models import Count, Exists, Max, OuterRef, Q, Subquery
 from django.db.models.functions import Lower
 from django.http import HttpResponseForbidden, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -22,6 +22,54 @@ from django.views.decorators.http import require_http_methods
 from . import fcm
 from .models import AppAccount, AppAuthToken, AppChatMessage, AppDevice, AppNotificationLog
 from .serializers import chat_message_dict
+
+WEB_PAGE = 50  # the web chat pages open on the newest 50; older ones come as you scroll up (user, 12 Dec 2026)
+
+
+def _digits(v):
+    return int(v) if v and str(v).isdigit() else 0
+
+
+def web_page(qs, request):
+    """A web chat page's messages (the console, the agents' inbox, the user's web chat), oldest first, and
+    whether older ones are left: ?since=<id> (polling) → the newer ones; ?before=<id> (scrolled up) → the
+    WEB_PAGE before it; neither, or since=0 (just opened) → the newest WEB_PAGE."""
+    since, before = _digits(request.GET.get("since")), _digits(request.GET.get("before"))
+    if since:
+        return list(qs.filter(id__gt=since).order_by("id")[:500]), False
+    if before:
+        qs = qs.filter(id__lt=before)
+    chunk = list(qs.order_by("-id")[:WEB_PAGE + 1])
+    return chunk[:WEB_PAGE][::-1], len(chunk) > WEB_PAGE
+
+
+def inbox_conversations(exclude_id=None):
+    """The web inboxes' list (console Messages, the agents' inbox): newest activity first, at most 300, with the
+    last messages fetched in one go (not one query per person)."""
+    newest = AppChatMessage.objects.filter(account=OuterRef("pk")).order_by("-id").values("id")[:1]
+    qs = AppAccount.objects.filter(chat_messages__isnull=False)
+    if exclude_id:
+        qs = qs.exclude(pk=exclude_id)
+    people = list(
+        qs.distinct().annotate(
+            last_message_at=Max("chat_messages__created_at"), last_id=Subquery(newest),
+            unread=Count("chat_messages", filter=Q(chat_messages__sender="user", chat_messages__read_by_admin=False)),
+        ).order_by("-last_message_at")[:300]
+    )
+    presence = AppDevice.presence([a.id for a in people])  # Active now / Last seen, as on Devices
+    last = {m.account_id: m for m in AppChatMessage.objects.filter(id__in=[a.last_id for a in people if a.last_id])}
+    out = []
+    for a in people:
+        m = last.get(a.id)
+        out.append({
+            "id": a.id, "name": a.name, "email": a.login_label, "unread": a.unread,
+            "last_body": (m.body[:90] or ("📷 Photo" if m.image_url else "")) if m else "",
+            "last_sender": m.sender if m else "",
+            "last_at_ms": int(a.last_message_at.timestamp() * 1000) if a.last_message_at else 0,
+            **presence[a.id],
+        })
+    return out
+
 
 CHAT_SALT = "syncup-chat-web"
 CHAT_TOKEN_MAX_AGE = 300  # seconds — the one-time open link is valid ~5 min
@@ -99,11 +147,8 @@ def chat_messages(request):
     account = _session_account(request)
     if not account:
         return JsonResponse({"error": "unauthorized"}, status=401)
-    qs = AppChatMessage.objects.filter(account=account)
-    since = request.GET.get("since")
-    if since and since.isdigit():
-        qs = qs.filter(id__gt=int(since))
-    rows = [chat_message_dict(m) for m in qs]
+    rows, more = web_page(AppChatMessage.objects.filter(account=account), request)
+    rows = [chat_message_dict(m) for m in rows]
     # Reading the thread clears the user's unread badge, and marks them "present" on chat.
     _mark_admin_read(account)
     _touch_presence(account)
@@ -113,7 +158,7 @@ def chat_messages(request):
         .aggregate(m=Max("id"))["m"] or 0
     )
     return JsonResponse({
-        "messages": rows,
+        "messages": rows, "has_more": more,
         "latest_id": AppChatMessage.objects.filter(account=account).aggregate(m=Max("id"))["m"] or 0,
         "read_upto_id": read_upto,
         "admin_typing": account.is_admin_typing(),
@@ -248,29 +293,7 @@ def chat_inbox_list(request):
     if not agent:
         return JsonResponse({"error": "unauthorized"}, status=401)
     AppAccount.objects.filter(pk=agent.pk).update(chat_last_seen_at=timezone.now())  # agent is active
-    accounts = (
-        AppAccount.objects.filter(chat_messages__isnull=False).exclude(pk=agent.pk).distinct()
-        .annotate(
-            last_message_at=Max("chat_messages__created_at"),
-            unread=Count(
-                "chat_messages",
-                filter=Q(chat_messages__sender="user", chat_messages__read_by_admin=False),
-            ),
-        )
-        .order_by("-last_message_at")
-    )
-    accounts = list(accounts)
-    presence = AppDevice.presence([a.id for a in accounts])  # Active now / Last seen, as on Devices
-    data = []
-    for a in accounts:
-        last = a.chat_messages.order_by("-created_at").first()
-        data.append({
-            "id": a.id, "name": a.name, "email": a.login_label, "unread": a.unread,
-            "last_body": (last.body[:90] if last else ""),
-            "last_sender": (last.sender if last else ""),
-            "last_at_ms": int(a.last_message_at.timestamp() * 1000) if a.last_message_at else 0,
-            **presence[a.id],
-        })
+    data = inbox_conversations(exclude_id=agent.pk)
     # Active now: people with SyncUp open — the same count as the console's Messages menu.
     return JsonResponse({"conversations": data, "active": chat_people().filter(on=True).count()})
 
@@ -292,11 +315,8 @@ def chat_inbox_thread(request, account_id):
     target = get_object_or_404(AppAccount, id=account_id)
     if target.pk == agent.pk:
         return JsonResponse({"error": "forbidden"}, status=403)
-    qs = target.chat_messages.all()
-    since = request.GET.get("since")
-    if since and since.isdigit():
-        qs = qs.filter(id__gt=int(since))
-    rows = [chat_message_dict(m) for m in qs]
+    rows, more = web_page(target.chat_messages.all(), request)
+    rows = [chat_message_dict(m) for m in rows]
     mark_user_read(target)
     # Agent is viewing this thread → the end user sees the "admin active" dot; and the agent
     # is marked active so they aren't pinged for new messages while looking.
@@ -311,7 +331,7 @@ def chat_inbox_thread(request, account_id):
             "id": target.id, "name": target.name, "email": target.login_label,
             **AppDevice.presence([target.id])[target.id],
         },
-        "messages": rows,
+        "messages": rows, "has_more": more,
         "latest_id": AppChatMessage.objects.filter(account=target).aggregate(m=Max("id"))["m"] or 0,
         "read_upto_id": read_upto,
         "user_typing": target.is_typing(),

@@ -231,7 +231,7 @@ document.addEventListener("DOMContentLoaded", function () {
     var listStatus = document.getElementById("listStatus");
     var EMPTY_THREAD = threadBody.innerHTML;
 
-    var current = null, lastId = 0, seen = {}, conversations = [], readUptoId = 0;
+    var current = null, lastId = 0, seen = {}, conversations = [], readUptoId = 0, shown = [], hasMore = false, loadingOlder = false;
     var lastDay = null, lastSender = null;
     var jump = document.getElementById("jumpLatest"), jumpCount = document.getElementById("jumpCount"), newCount = 0;
     // Per-user avatar colours (white initials read on all of them, in both themes).
@@ -353,8 +353,30 @@ document.addEventListener("DOMContentLoaded", function () {
 
     function tm() { return document.getElementById("threadMessages"); }
 
+        // Lazy loading (user, 12 Dec 2026): a chat opens on its newest 50 messages; scrolling up fetches the 50 before.
+        function loadOlder() {
+            if (!current || !hasMore || loadingOlder || !shown.length) return;
+            var id = current; loadingOlder = true;
+            fetch(threadUrl(id) + "?before=" + shown[0].id, { credentials: "same-origin" })
+                .then(function (r) { if (!r.ok) throw 0; return r.json(); })
+                .then(function (d) {
+                    loadingOlder = false;
+                    if (id !== current) return;  // switched chat while this was loading
+                    hasMore = !!d.has_more;
+                    var older = (d.messages || []).filter(function (m) { return !seen[m.id]; });
+                    if (!older.length) return;
+                    // Drawn again from the top (day lines and grouping stay right), keeping what's on screen in place.
+                    var h0 = threadBody.scrollHeight, t0 = threadBody.scrollTop, all = older.concat(shown);
+                    shown = []; seen = {}; lastDay = null; lastSender = null; tm().innerHTML = "";
+                    all.forEach(renderMessage);
+                    threadBody.scrollTop = threadBody.scrollHeight - h0 + t0;
+                    updateReadReceipts();
+                }).catch(function () { loadingOlder = false; });
+        }
+        function fillUp() { if (hasMore && threadBody.scrollHeight <= threadBody.clientHeight + 40) loadOlder(); }
+
     function renderMessage(m) {
-        if (seen[m.id]) return; seen[m.id] = true;
+        if (seen[m.id]) return; seen[m.id] = true; shown.push(m);
         var hint = document.getElementById("threadHint"); if (hint) hint.remove();
         clearBtn.hidden = false;
         if (m.id > lastId) lastId = m.id;
@@ -395,7 +417,7 @@ document.addEventListener("DOMContentLoaded", function () {
     }
 
     function resetThreadState() {
-        lastId = 0; seen = {}; readUptoId = 0; lastDay = null; lastSender = null; newCount = 0;
+        lastId = 0; seen = {}; shown = []; hasMore = false; readUptoId = 0; lastDay = null; lastSender = null; newCount = 0;
         clearBtn.hidden = true;
     }
 
@@ -441,6 +463,7 @@ document.addEventListener("DOMContentLoaded", function () {
                 }
                 var added = 0;
                 (d.messages || []).forEach(function (m) { if (!seen[m.id]) added++; renderMessage(m); });
+                    if (firstLoad) { hasMore = !!d.has_more; setTimeout(fillUp, 0); }
                 // A chat the admin is starting: nothing here until the first message goes out.
                 if (!lastId && !document.getElementById("threadHint")) {
                     threadBody.insertAdjacentHTML("afterbegin", '<div id="threadHint" class="empty">' + App.icon("messages-square") +
@@ -521,6 +544,7 @@ document.addEventListener("DOMContentLoaded", function () {
     });
     search.addEventListener("input", renderList);
     threadBody.addEventListener("scroll", updateJump);
+        threadBody.addEventListener("scroll", function () { if (threadBody.scrollTop < 150) loadOlder(); });
     jump.addEventListener("click", function () { scrollBottom(); updateJump(); });
     document.getElementById("threadBack").addEventListener("click", closeConversation);
 

@@ -34,7 +34,7 @@ from .forms import AppAccountForm, AppConfigForm, AppLinkForm, GeneralLinkForm, 
 from . import push_ai
 from . import chat_api
 from .auth import json_body
-from .chat_views import chat_people as _chat_people, chat_people_payload, clear_chat
+from .chat_views import chat_people as _chat_people, chat_people_payload, clear_chat, inbox_conversations, web_page
 from .cloud_api import usage_text as cloud_usage_text
 from . import partner_api
 from . import site_tokens
@@ -1315,32 +1315,7 @@ def chat_detail(request, account_id):
 @superuser_required
 def chat_list_json(request):
     """Conversation list: accounts with a thread, newest first, with unread count + last preview."""
-    accounts = (
-        AppAccount.objects.filter(chat_messages__isnull=False).distinct()
-        .annotate(
-            last_message_at=Max("chat_messages__created_at"),
-            unread=Count(
-                "chat_messages",
-                filter=Q(chat_messages__sender="user", chat_messages__read_by_admin=False),
-            ),
-        )
-        .order_by("-last_message_at")
-    )
-    accounts = list(accounts)
-    presence = AppDevice.presence([a.id for a in accounts])  # Active now / Last seen, as on Devices
-    data = []
-    for a in accounts:
-        last = a.chat_messages.order_by("-created_at").first()
-        data.append({
-            "id": a.id,
-            "name": a.name,
-            "email": a.login_label,
-            "unread": a.unread,
-            "last_body": ((last.body[:90] or ("📷 Photo" if last.image_url else "")) if last else ""),
-            "last_sender": (last.sender if last else ""),
-            "last_at_ms": int(a.last_message_at.timestamp() * 1000) if a.last_message_at else 0,
-            **presence[a.id],
-        })
+    data = inbox_conversations()
     return JsonResponse({"conversations": data})
 
 
@@ -1370,11 +1345,8 @@ def chat_people_json(request):
 def chat_thread_json(request, account_id):
     """Messages for a thread (optionally since a given id for polling). Marks user msgs read."""
     account = get_object_or_404(AppAccount, id=account_id)
-    qs = account.chat_messages.all()
-    since = request.GET.get("since")
-    if since and since.isdigit():
-        qs = qs.filter(id__gt=int(since))
-    rows = [chat_message_dict(m, with_author=True) for m in qs.select_related("author")]
+    rows, more = web_page(account.chat_messages.select_related("author"), request)
+    rows = [chat_message_dict(m, with_author=True) for m in rows]
     _console_read(account)
     # The admin is viewing this thread → stamp presence (shows the user an "admin active" dot).
     AppAccount.objects.filter(pk=account.pk).update(admin_last_seen_at=timezone.now())
@@ -1389,7 +1361,8 @@ def chat_thread_json(request, account_id):
             "active": account.is_active,
             **AppDevice.presence([account.id])[account.id],
         },
-        "messages": rows,
+        "messages": rows, "has_more": more,
+        "latest_id": AppChatMessage.objects.filter(account=account).aggregate(m=Max("id"))["m"] or 0,
         "read_upto_id": read_upto,
         "user_typing": account.is_typing(),
         "images": chat_api.images_ready(),  # the 📎 button shows only when pictures can be sent

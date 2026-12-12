@@ -46,7 +46,7 @@ def forward(request):
         return pesu._no("Pick a message to forward.", 400)
     if kind == "chat":
         chat = PesuChat.objects.filter(Q(a=me_) | Q(b=me_), pk=source_id).first()
-        msg = PesuMessage.objects.filter(chat=chat, id=mid).filter(pesu.visible_to(me_)).first() if chat else None
+        msg = PesuMessage.objects.filter(chat=chat, id=mid).filter(pesu.visible_to(me_)).filter(pesu.not_cleared(chat, me_)).first() if chat else None
     else:
         g, _, _, refused = talk_groups._gate(request, source_id)
         msg = None if refused else PesuGroupMessage.objects.filter(group=g, id=mid).first()
@@ -154,6 +154,8 @@ def search(request):
     for m in (PesuMessage.objects.filter(chat_id__in=list(by_chat)).filter(_words(q)).filter(pesu.visible_to(me_))
               .order_by("-id")[:SEARCH_RESULTS]):
         c = by_chat[m.chat_id]
+        if m.id <= getattr(c, f"{c.side(me_)}_cleared"):
+            continue  # cleared from my side
         peer = c.peer(me_)
         found.append({"chat": c.id, "group": None, "title": peer.name or peer.shown_code, "id": m.id, "text": m.text,
                       "kind": m.media_kind, "name": m.media_name, "mine": m.sender_id == me_.id,
@@ -180,7 +182,8 @@ def chat_search(request, chat_id):
     q = _query(request)
     if not q:
         return JsonResponse({"ids": []})
-    ids = list(PesuMessage.objects.filter(chat=chat).filter(_words(q)).filter(pesu.visible_to(request.pesu)).order_by("-id")
+    ids = list(PesuMessage.objects.filter(chat=chat).filter(_words(q)).filter(pesu.visible_to(request.pesu))
+               .filter(pesu.not_cleared(chat, request.pesu)).order_by("-id")
                .values_list("id", flat=True)[:IN_CHAT_RESULTS])
     return JsonResponse({"ids": ids})
 

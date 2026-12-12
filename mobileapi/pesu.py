@@ -252,6 +252,11 @@ def visible_to(me):
     return Q(sender=me) | Q(peer_deleted_at__isnull=True)
 
 
+def not_cleared(chat, me):
+    """The messages after the ones [me] cleared from this chat (Clear chat)."""
+    return Q(id__gt=getattr(chat, f"{chat.side(me)}_cleared"))
+
+
 def message_dict(m, me, ctx=None):
     """[ctx]: talk_extras.context(...) for a page of messages (quotes and reactions in two queries); fetched for
     this one message when missing."""
@@ -635,7 +640,9 @@ def chats(request):
           .filter(Q(a=me_, a_hidden=False) | Q(b=me_, b_hidden=False, state__in=("open", "request")))
           .annotate(
               # The newest one I still have (not one of theirs I deleted on my side).
-              last_id=Max("messages__id", filter=Q(messages__sender=me_) | Q(messages__peer_deleted_at__isnull=True)),
+              last_id=Max("messages__id", filter=(Q(messages__sender=me_) | Q(messages__peer_deleted_at__isnull=True))
+                          & ((Q(a=me_) & Q(messages__id__gt=F("a_cleared"))) | (Q(b=me_) & Q(messages__id__gt=F("b_cleared"))))),
+              any_id=Max("messages__id"),
               ua=Count("messages", filter=Q(messages__id__gt=F("a_read")) & ~Q(messages__sender=F("a"))),
               ub=Count("messages", filter=Q(messages__id__gt=F("b_read")) & ~Q(messages__sender=F("b"))),
           ).order_by("-last_at")[:300])
@@ -646,7 +653,7 @@ def chats(request):
     for c in rows:
         # Opened by the other person without a message yet (New chat goes straight to the chat; user, 12 Dec 2026):
         # nothing to show me until their first message comes.
-        if c.b_id == me_.id and not c.last_id:
+        if c.b_id == me_.id and not c.any_id:
             continue
         unread = c.ua if c.a_id == me_.id else c.ub
         d = chat_dict(c, me_, lasts.get(c.last_id), unread, blocked)
@@ -772,7 +779,7 @@ def chat_thread(request, chat_id):
     request I haven't answered (the sender isn't told it was seen)."""
     me_ = request.pesu
     chat = _my_chat(request, chat_id)
-    qs = PesuMessage.objects.filter(chat=chat).filter(visible_to(me_))
+    qs = PesuMessage.objects.filter(chat=chat).filter(visible_to(me_)).filter(not_cleared(chat, me_))
     after, before = _int(request.GET.get("after")), _int(request.GET.get("before"))
     from_id = _int(request.GET.get("from_id"))
     limit = min(_int(request.GET.get("limit")) or PAGE, 100)
@@ -1023,6 +1030,30 @@ def hide(request, chat_id):
         delete_media(PesuMessage.objects.filter(chat=chat))
         chat.delete()
     return JsonResponse({"ok": True})
+
+
+@csrf_exempt
+@require_http_methods(["POST"])
+@pesu_api(allow_banned=True)
+def clear(request, chat_id):
+    """Clear chat: every message so far goes from my side (the chat stays in my list, empty); the other person keeps
+    theirs until they clear or delete it too. The messages both sides cleared go for good, with their uploads (unless
+    the chat is reported)."""
+    chat = _my_chat(request, chat_id)
+    side = chat.side(request.pesu)
+    top = PesuMessage.objects.filter(chat=chat).aggregate(m=Max("id"))["m"] or 0
+    fields = {f"{side}_cleared": top}
+    if top > getattr(chat, f"{side}_read"):
+        fields[f"{side}_read"] = top  # nothing left to read
+    PesuChat.objects.filter(pk=chat.pk).update(**fields)
+    for k, v in fields.items():
+        setattr(chat, k, v)
+    both = min(chat.a_cleared, chat.b_cleared)
+    if both and not PesuReport.objects.filter(chat=chat, status="open").exists():
+        gone = PesuMessage.objects.filter(chat=chat, id__lte=both)
+        delete_media(gone)
+        gone.delete()
+    return JsonResponse({"ok": True, "chat": chat_dict(chat, request.pesu)})
 
 
 def snapshot(chat, limit=SNAPSHOT):

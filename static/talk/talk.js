@@ -1274,12 +1274,21 @@
     var c = this.chat || {}, b = batteryShown(c.peer_battery);
     menu(ev.currentTarget, [
       // Their battery, first in ⋮ (user, 12 Dec 2026 — moved out of the bar).
-      b ? ["Battery " + b.level + "%" + (b.charging ? " · Charging" : ""), function () { self.info(); }, false, null, batteryGlyph(b.level, b.charging, 22)] : null,
+      b ? [(b.charging ? "Charging " : "") + b.level + "%", function () { self.info(); }, false, null, batteryGlyph(b.level, b.charging, 22)] : null,
       ["Contact info", function () { self.info(); }, false, "info"],
       ["Search", function () { self.openFind(); }, false, "search"],
       [c.locked ? "Unlock chat" : "Lock chat", function () { self.setLocked(!c.locked); }, false, c.locked ? "lockOpen" : "lock"],
       [c.blocked ? "Unblock" : "Block", function () { self.block(!c.blocked); }, false, "block"],
       ["Report", function () { self.report(); }, true, "flag"],
+      // Clear chat (user, 12 Dec 2026): like Delete, but the chat stays in the list, empty.
+      ["Clear chat", function () {
+        confirmBox("Clear this chat?", "Every message goes from your side, here and on your phone. " + label(c.peer || {}) + " keeps theirs until they clear it too.", "Clear", function () {
+          call("POST", self.url("/clear"), {}).then(function () {
+            self.messages = []; self.upto = 0; self.hasMore = false;
+            self.load(); refreshList(); toast("Chat cleared.");
+          }).catch(function (e) { toast(e.message); });
+        });
+      }, true, "trash"],
       ["Delete chat", function () {
         confirmBox("Delete this chat?", "It goes from your list. If they write again, it comes back.", "Delete", function () {
           self.action("hide").then(function () { S.thread = null; S.open = null; drawEmpty(); });

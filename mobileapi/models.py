@@ -1627,6 +1627,10 @@ class PesuChat(models.Model):
     b_read = models.BigIntegerField(default=0)
     a_hidden = models.BooleanField(default=False)  # taken off their list (back with the next message)
     b_hidden = models.BooleanField(default=False)
+    # Clear chat (user, 12 Dec 2026): that side no longer has the messages up to this id; the other side keeps theirs
+    # until they clear (or delete) too — then the messages both cleared go, with their uploads.
+    a_cleared = models.BigIntegerField(default=0)
+    b_cleared = models.BigIntegerField(default=0)
     # Locked by that side (talk_lock.py): kept out of the list until unlocked with the PIN; notices say only
     # "1 new message".
     a_locked = models.BooleanField(default=False)

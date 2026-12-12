@@ -228,7 +228,7 @@
         var thAvatar = document.getElementById("thAvatar"), thDot = document.getElementById("thDot");
         var jump = document.getElementById("jump"), jumpCount = document.getElementById("jumpCount");
 
-        var conversations = [], current = null, lastId = 0, seen = {}, readUptoId = 0;
+        var conversations = [], current = null, lastId = 0, seen = {}, readUptoId = 0, shown = [], hasMore = false, loadingOlder = false;
         var lastDay = null, lastSender = null, lastTyping = 0, newCount = 0;
 
         function esc(s) { var d = document.createElement("div"); d.textContent = s == null ? "" : s; return d.innerHTML; }
@@ -295,8 +295,30 @@
             else if (a.online) { thPresence.textContent = "Active now"; thPresence.className = "on"; }
             else { thPresence.textContent = a.last_seen_ms ? "Last seen " + relTime(a.last_seen_ms) : "Offline"; thPresence.className = ""; }
         }
+        // Lazy loading (user, 12 Dec 2026): a chat opens on its newest 50 messages; scrolling up fetches the 50 before.
+        function loadOlder() {
+            if (!current || !hasMore || loadingOlder || !shown.length) return;
+            var id = current; loadingOlder = true;
+            fetch(threadUrl(id) + "?before=" + shown[0].id, { credentials: "same-origin" })
+                .then(function (r) { if (!r.ok) throw 0; return r.json(); })
+                .then(function (d) {
+                    loadingOlder = false;
+                    if (id !== current) return;  // switched chat while this was loading
+                    hasMore = !!d.has_more;
+                    var older = (d.messages || []).filter(function (m) { return !seen[m.id]; });
+                    if (!older.length) return;
+                    // Drawn again from the top (day lines and grouping stay right), keeping what's on screen in place.
+                    var h0 = thread.scrollHeight, t0 = thread.scrollTop, all = older.concat(shown);
+                    shown = []; seen = {}; lastDay = null; lastSender = null; messages.innerHTML = "";
+                    all.forEach(renderMessage);
+                    thread.scrollTop = thread.scrollHeight - h0 + t0;
+                    updateReceipts();
+                }).catch(function () { loadingOlder = false; });
+        }
+        function fillUp() { if (hasMore && thread.scrollHeight <= thread.clientHeight + 40) loadOlder(); }
+
         function renderMessage(m) {
-            if (seen[m.id]) return; seen[m.id] = true;
+            if (seen[m.id]) return; seen[m.id] = true; shown.push(m);
             if (m.id > lastId) lastId = m.id;
             var day = new Date(m.created_at_ms).toDateString();
             if (day !== lastDay) { var sep = document.createElement("div"); sep.className = "date-sep";
@@ -322,7 +344,7 @@
             }
         }
         function openThread(id, name, online, lastSeen) {
-            current = id; lastId = 0; seen = {}; readUptoId = 0; lastDay = null; lastSender = null; newCount = 0;
+            current = id; lastId = 0; seen = {}; shown = []; hasMore = false; readUptoId = 0; lastDay = null; lastSender = null; newCount = 0;
             messages.innerHTML = ""; typingRow.style.display = "none";
             setPresence({ id: id, name: name, online: online, last_seen_ms: lastSeen }, false);
             listView.classList.add("hidden"); threadView.classList.remove("hidden");
@@ -338,11 +360,12 @@
                     // Messages we are showing no longer exist (the admin cleared the chat): empty the screen.
                     if (d.latest_id < since) {
                         messages.innerHTML = "";
-                        lastId = 0; seen = {}; readUptoId = 0; lastDay = null; lastSender = null; newCount = 0;
+                        lastId = 0; seen = {}; shown = []; hasMore = false; readUptoId = 0; lastDay = null; lastSender = null; newCount = 0;
                     }
                     if (d.account) setPresence(d.account, d.user_typing);
                     var added = 0;
                     (d.messages || []).forEach(function (m) { if (!seen[m.id]) added++; renderMessage(m); });
+                    if (firstLoad) { hasMore = !!d.has_more; setTimeout(fillUp, 0); }
                     readUptoId = d.read_upto_id || readUptoId; updateReceipts();
                     typingRow.style.display = d.user_typing ? "flex" : "none";
                     if (firstLoad || stick) scrollBottom(); else if (added) newCount += added;
@@ -468,6 +491,7 @@
 
         search.addEventListener("input", renderList);
         thread.addEventListener("scroll", updateJump);
+        thread.addEventListener("scroll", function () { if (thread.scrollTop < 150) loadOlder(); });
         jump.addEventListener("click", function () { scrollBottom(); updateJump(); });
 
         loadList();
