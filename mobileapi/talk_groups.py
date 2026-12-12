@@ -92,7 +92,7 @@ def _group_row(g, me, on, last, unread, blocked):
 
 
 @require_http_methods(["GET"])
-@pesu.pesu_api()
+@pesu.pesu_api(seen=False)
 def groups(request):
     """The Groups pill: my People groups with 2+ members on Talk."""
     account = request.pesu_account
@@ -113,7 +113,7 @@ def groups(request):
 
 
 @require_http_methods(["GET"])
-@pesu.pesu_api()
+@pesu.pesu_api(seen=pesu.not_notification)
 def thread(request, group_id):
     """A group chat's messages (?before= older, ?after= newer), its members and read marks. Reading the newest page
     marks it read and tells the others (Seen by N)."""

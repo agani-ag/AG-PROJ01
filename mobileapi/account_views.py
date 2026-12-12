@@ -251,7 +251,7 @@ def device_beat(request):
         return _bad("Invalid JSON")
     device_id = (data.get("device_id") or "").strip()[:255]
     secret = data.get("device_secret") or ""
-    device = AppDevice.objects.filter(device_id=device_id).only("id", "device_secret").first() if device_id else None
+    device = AppDevice.objects.filter(device_id=device_id).only("id", "device_secret", "account_id").first() if device_id else None
     if device is None or not device.device_secret or device.device_secret != secret:
         return _bad("Unknown device", status=403)
     now = timezone.now()
@@ -262,6 +262,10 @@ def device_beat(request):
         except (TypeError, ValueError):
             pass
     AppDevice.objects.filter(id=device.id).update(**fields)
+    if data.get("open"):
+        # Open on screen: Talk's "Last seen" follows it too (the same time the admin Devices page shows).
+        from .pesu import touch_seen
+        touch_seen(device.id, device.account_id)
     return JsonResponse({"success": True})
 
 

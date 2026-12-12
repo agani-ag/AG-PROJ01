@@ -142,6 +142,11 @@ a { color: var(--primary); }
 .msg:not(.mine) .tools { right: -8px; transform: translateX(100%); }
 .msg.mine .tools { left: -8px; transform: translateX(-100%); }
 .msg:hover .tools, .msg.menu .tools { display: flex; }
+/* An invisible bridge over the gap between the bubble and its tools, so the mouse can cross to them without them
+   hiding (user, 12 Dec 2026). */
+.msg .tools::before { content: ""; position: absolute; top: -10px; bottom: -10px; width: 16px; }
+.msg:not(.mine) .tools::before { left: -14px; }
+.msg.mine .tools::before { right: -14px; }
 .tools button { border: 0; background: transparent; border-radius: 50%; width: 30px; height: 30px; display: inline-flex; align-items: center; justify-content: center; }
 .tools button svg { width: 18px; height: 18px; fill: var(--muted); }
 .tools button:hover { background: var(--hover); }
@@ -263,3 +268,11 @@ a { color: var(--primary); }
 .gif-preview img, .gif-preview video { max-width: 100%; max-height: 240px; border-radius: 12px; display: block; background: var(--panel2); }
 .gif-file { display: inline-flex; align-items: center; gap: 8px; align-self: flex-start; padding-left: 4px; }
 .gif-file svg { width: 20px; height: 20px; fill: currentColor; }
+
+/* ---- the chat follows the newest; scrolled up, a round down button (with the new count) takes you back ---- */
+.jump-wrap { position: sticky; bottom: 0; height: 0; align-self: stretch; flex: 0 0 auto; margin-top: -3px; z-index: 4; }
+.jump-down { position: absolute; right: 0; bottom: 14px; width: 42px; height: 42px; border-radius: 50%; border: 1px solid var(--line);
+  background: var(--panel); color: var(--muted); box-shadow: var(--shadow); display: flex; align-items: center; justify-content: center; }
+.jump-down:hover { background: var(--hover); }
+.jump-down svg { width: 26px; height: 26px; fill: currentColor; }
+.jump-down .badge { position: absolute; top: -7px; left: -7px; }

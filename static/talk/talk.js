@@ -98,6 +98,7 @@
     theme: "M20 15.31 23.31 12 20 8.69V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69zM12 18V6c3.31 0 6 2.69 6 6s-2.69 6-6 6z",
     lock: "M18 8h-1V6A5 5 0 0 0 7 6v2H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V10a2 2 0 0 0-2-2zM9 6a3 3 0 0 1 6 0v2H9V6zm9 14H6V10h12v10zm-6-3a2 2 0 1 0 0-4 2 2 0 0 0 0 4z",
     lockOpen: "M18 8h-1V6A5 5 0 0 0 7.1 5h2.07A3 3 0 0 1 15 6v2H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V10a2 2 0 0 0-2-2zm0 12H6V10h12v10zm-6-3a2 2 0 1 0 0-4 2 2 0 0 0 0 4z",
+    down: "M7.41 8.59 12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z",
     newChat: "M20 2H4a2 2 0 0 0-2 2v18l4-4h14a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2zm-3 9h-4v4h-2v-4H7V9h4V5h2v4h4z",
   };
   function iconBtn(name, title, onclick) {
@@ -754,6 +755,7 @@
       }
       if (!self.mine(m) && self.typing) self.typing = null;
     });
+    countNew(this, fresh, function (m) { return !self.mine(m); });
     this.messages = this.messages.concat(fresh).sort(function (a, b) { return a.id - b.id; });
     fresh.forEach(function (m) { if (m.id > self.upto) self.upto = m.id; });
     return true;
@@ -829,7 +831,39 @@
   };
 
   T.atEnd = function () { var b = this.msgs; return b.scrollHeight - b.scrollTop - b.clientHeight < 120; };
-  T.scrollEnd = function () { var b = this.msgs; b.scrollTop = b.scrollHeight; };
+  T.scrollEnd = function () { var b = this.msgs; b.scrollTop = b.scrollHeight; this.stuck = true; this.newCount = 0; showDown(this); };
+
+  // Stays at the bottom (user, 13 Dec 2026): at the end, new messages — and the pictures / GIFs that finish loading
+  // after them, or the box getting shorter (emoji panel, a reply) — keep it there. Scrolled up to read, nothing pulls
+  // you down: a round ↓ button shows instead, with how many new messages came.
+  function stickToEnd(t) {
+    var box = t.msgs;
+    t.stuck = true; t.newCount = 0;
+    t.downBtn = h("button", { class: "jump-down hidden", title: "Go to the newest", "aria-label": "Go to the newest", onclick: function () { t.scrollEnd(); } },
+      svg(ICON.down), h("span", { class: "badge hidden" }));
+    t.downWrap = h("div", { class: "jump-wrap" }, t.downBtn);
+    box.addEventListener("scroll", function () {
+      t.stuck = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
+      if (t.stuck) t.newCount = 0;
+      showDown(t);
+    });
+    var again = function () { if (t.stuck && !t.closed) box.scrollTop = box.scrollHeight; };
+    ["load", "loadedmetadata", "loadeddata"].forEach(function (e) { box.addEventListener(e, again, true); });
+    if (window.ResizeObserver) new ResizeObserver(again).observe(box);
+  }
+  function showDown(t) {
+    if (!t.downBtn) return;
+    t.downBtn.classList.toggle("hidden", !!t.stuck);
+    var b = t.downBtn.lastChild;
+    b.textContent = t.newCount > 99 ? "99+" : String(t.newCount || 0);
+    b.classList.toggle("hidden", !t.newCount);
+  }
+  // New messages from the others while scrolled up: counted on the ↓ button (older pages loading don't count).
+  function countNew(t, fresh, theirs) {
+    if (!t.loaded || t.stuck) return;
+    var n = fresh.filter(function (m) { return m.id > t.upto && theirs(m); }).length;
+    if (n) { t.newCount = (t.newCount || 0) + n; showDown(t); }
+  }
 
   // ---- drawing
   T.build = function () {
@@ -837,6 +871,7 @@
     this.head = h("div", { class: "chat-head" });
     this.findbar = h("div", { class: "findbar hidden" });
     this.msgs = h("div", { class: "msgs", onscroll: function () { if (self.msgs.scrollTop < 80) self.loadOlder(); } });
+    stickToEnd(this);
     this.bottom = h("div");
     el.main.replaceChildren(this.head, this.findbar, this.msgs, this.bottom);
     this.msgs.replaceChildren(h("div", { class: "spinner" }));
@@ -876,15 +911,28 @@
       this.loaded ? iconBtn("more", "More", function (ev) { self.chatMenu(ev); }) : null);
   };
 
+  // Drawn without flicker (user, 13 Dec 2026): a message that didn't change keeps its element, so pictures don't
+  // reload, GIFs and players keep playing and an open menu stays; only what's new or changed goes in, in place.
   T.draw = function () {
     if (this.closed) return;
     this.drawHead();
     var self = this, out = [], lastDay = 0, lastFrom = null;
-    if (this.hasMore) out.push(h("div", { class: "day", text: "Scroll up for older messages" }));
+    var old = this.rowCache || {}, cache = this.rowCache = {}, peerRead = (this.chat && this.chat.peer_read) || 0;
+    function kept(key, sig, make) {
+      var c = old[key], el = c && c.sig === sig ? c.el : make();
+      cache[key] = { sig: sig, el: el };
+      return el;
+    }
+    if (this.hasMore) out.push(kept("more", "", function () { return h("div", { class: "day", text: "Scroll up for older messages" }); }));
     this.messages.forEach(function (m) {
-      if (!lastDay || !sameDay(lastDay, m.at_ms)) { out.push(h("div", { class: "day", text: dayText(m.at_ms) })); lastFrom = null; }
+      if (!lastDay || !sameDay(lastDay, m.at_ms)) {
+        var dt = dayText(m.at_ms);
+        out.push(kept("day:" + new Date(m.at_ms).toDateString(), dt, function () { return h("div", { class: "day", text: dt }); }));
+        lastFrom = null;
+      }
       lastDay = m.at_ms;
-      out.push(self.row(m, lastFrom));
+      var from = lastFrom;
+      out.push(kept("m:" + m.id, JSON.stringify(m) + "|" + (m.id <= peerRead) + "|" + from, function () { return self.row(m, from); }));
       lastFrom = self.mine(m) ? "me" : (m.from && m.from.account) || "them";
     });
     this.pending.forEach(function (p) {
@@ -894,9 +942,24 @@
           : h("span", { class: "meta", title: "Sending" }, svg(ICON.clock)))));
     });
     if (this.typing && this.typing.until > Date.now()) out.push(h("div", { class: "typing", text: this.subtitle().text }));
-    this.msgs.replaceChildren.apply(this.msgs, out);
+    out.push(this.downWrap);
+    patchKids(this.msgs, out);
+    if (this.stuck) this.msgs.scrollTop = this.msgs.scrollHeight;
+    showDown(this);
     this.drawBottom();
   };
+
+  // [parent]'s children become [want], touching only what differs: an element in both stays where it is (never taken
+  // out and put back, which would stop a playing video or reload a picture).
+  function patchKids(parent, want) {
+    var keep = new Set(want);
+    Array.prototype.slice.call(parent.childNodes).forEach(function (c) { if (!keep.has(c)) parent.removeChild(c); });
+    var cur = parent.firstChild;
+    want.forEach(function (n) {
+      if (n === cur) cur = cur.nextSibling;
+      else parent.insertBefore(n, cur);
+    });
+  }
 
   T.row = function (m, lastFrom) {
     var self = this, mine = this.mine(m), md = m.media;
@@ -1498,6 +1561,7 @@
     this.readUpto = 0; this.adminTyping = false; this.adminOnline = false; this.images = false; this.typedAt = 0;
     this.head = h("div", { class: "chat-head" });
     this.msgs = h("div", { class: "msgs", onscroll: function () { if (self.msgs.scrollTop < 80) self.loadOlder(); } });
+    stickToEnd(this);
     this.bottom = h("div");
     el.main.replaceChildren(this.head, this.msgs, this.bottom);
     this.msgs.replaceChildren(h("div", { class: "spinner" }));
@@ -1517,6 +1581,7 @@
     this.messages.forEach(function (m) { have[m.id] = true; });
     var fresh = (list || []).filter(function (m) { return !have[m.id]; });
     if (!fresh.length) return false;
+    countNew(this, fresh, function (m) { return m.sender !== "user"; });
     fresh.forEach(function (m) {
       if (m.sender === "user" && !m.image) {
         var i = self.pending.findIndex(function (p) { return !p.failed && p.text === (m.body || "").trim(); });
@@ -1583,12 +1648,22 @@
     if (this.closed) return;
     this.drawHead();
     var self = this, out = [], lastDay = 0;
-    if (this.hasMore) out.push(h("div", { class: "day", text: "Scroll up for older messages" }));
+    // Unchanged messages keep their elements (no flicker — as T.draw).
+    var old = this.rowCache || {}, cache = this.rowCache = {}, readUpto = this.readUpto || 0;
+    function kept(key, sig, make) {
+      var c = old[key], el = c && c.sig === sig ? c.el : make();
+      cache[key] = { sig: sig, el: el };
+      return el;
+    }
+    if (this.hasMore) out.push(kept("more", "", function () { return h("div", { class: "day", text: "Scroll up for older messages" }); }));
     if (!this.messages.length && !this.pending.length) out.push(h("div", { class: "empty" }, h("p", { text: "Ask us anything — we'll reply here." })));
     this.messages.forEach(function (m) {
-      if (!lastDay || !sameDay(lastDay, m.created_at_ms)) out.push(h("div", { class: "day", text: dayText(m.created_at_ms) }));
+      if (!lastDay || !sameDay(lastDay, m.created_at_ms)) {
+        var dt = dayText(m.created_at_ms);
+        out.push(kept("day:" + new Date(m.created_at_ms).toDateString(), dt, function () { return h("div", { class: "day", text: dt }); }));
+      }
       lastDay = m.created_at_ms;
-      out.push(self.row(m));
+      out.push(kept("m:" + m.id, JSON.stringify(m) + "|" + (m.id <= readUpto), function () { return self.row(m); }));
     });
     this.pending.forEach(function (p) {
       out.push(h("div", { class: "msg mine " + (p.failed ? "failed" : "pending"), title: p.failed ? "Not sent — click to try again" : "", onclick: p.failed ? function () { self.retry(p); } : null },
@@ -1597,7 +1672,10 @@
           : h("span", { class: "meta", title: "Sending" }, svg(ICON.clock)))));
     });
     if (this.adminTyping) out.push(h("div", { class: "typing", text: "SyncUp Support is typing…" }));
-    this.msgs.replaceChildren.apply(this.msgs, out);
+    out.push(this.downWrap);
+    patchKids(this.msgs, out);
+    if (this.stuck) this.msgs.scrollTop = this.msgs.scrollHeight;
+    showDown(this);
   };
   ST.row = function (m) {
     var self = this, mine = m.sender === "user", bubble = h("div", { class: "bubble" });

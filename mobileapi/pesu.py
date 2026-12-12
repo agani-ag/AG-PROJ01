@@ -191,11 +191,29 @@ def take_up_if_agreed(user, account):
         PesuUser.objects.filter(pk=user.pk, adult_at__isnull=True).update(adult_at=user.adult_at)
 
 
-def pesu_api(need_user=True, allow_banned=False, need_agreed=True, web=True):
+# The app's notification fetch (TalkNotify) asks for ?before=9000000000000000000: the phone building a notification in
+# the pocket, not the person reading.
+NOTICE_BEFORE = 9_000_000_000_000_000
+
+
+def not_notification(request):
+    """[seen] for a thread: everything except the app's notification fetch counts as the person using Talk."""
+    try:
+        return int(request.GET.get("before") or 0) < NOTICE_BEFORE
+    except (TypeError, ValueError):
+        return True
+
+
+def pesu_api(need_user=True, allow_banned=False, need_agreed=True, web=True, seen=True):
     """Pesu's gate: the switch, who's asking (request.pesu, request.pesu_account), bans, last seen. Signed in, the
     account's date of birth must say 18+ (else its ID is disabled), and the rules agreed — except [need_agreed] False
     (the list: a request reaches them before they've opened Talk). [web] False: only the phone may do it (a linked
-    browser — Talk on the web — is refused)."""
+    browser — Talk on the web — is refused).
+
+    [seen]: whether this call moves "Last seen" (True, False, or a function of the request). Calls the phone makes on
+    its own in the background — the list and notification fetch when a message arrives, battery reports — don't
+    (user, 12 Dec 2026: Talk said "Last seen 4 min ago" for people who hadn't opened SyncUp for an hour). While
+    SyncUp is open its heartbeat keeps it fresh (account_views.device_beat → touch_seen)."""
 
     def deco(view):
         @wraps(view)
@@ -217,7 +235,8 @@ def pesu_api(need_user=True, allow_banned=False, need_agreed=True, web=True):
                 return _no("Talk is only for people aged 18 or over.", 403, under_age=True)
             if need_user and need_agreed and user is not None and user.adult_at is None:
                 return _no("Agree to the Talk rules first.", 404, setup=True)
-            if user is not None and timezone.now() - user.last_seen > timedelta(minutes=1):
+            counts = seen(request) if callable(seen) else seen
+            if counts and user is not None and timezone.now() - user.last_seen > timedelta(minutes=1):
                 PesuUser.objects.filter(pk=user.pk).update(last_seen=timezone.now())
             request.pesu, request.pesu_account = user, account
             return view(request, *args, **kwargs)
@@ -228,6 +247,14 @@ def pesu_api(need_user=True, allow_banned=False, need_agreed=True, web=True):
 
 
 # --------------------------------------------------------------------------- shapes
+def touch_seen(device_pk, account_id):
+    """SyncUp is open on this phone (its 30 s heartbeat): its Talk ID was seen now — the account's when signed in, the
+    phone's own when not. At most one write a minute."""
+    now = timezone.now()
+    who = Q(account_id=account_id) if account_id else Q(device_id=device_pk, account__isnull=True)
+    PesuUser.objects.filter(who, last_seen__lt=now - timedelta(minutes=1)).update(last_seen=now)
+
+
 def me_dict(user, account=None):
     return {
         "code": user.code, "shown": user.shown_code, "name": user.name, "requests_first": user.requests_first,
@@ -436,7 +463,7 @@ def media(request):
 # --------------------------------------------------------------------------- the person
 @csrf_exempt
 @require_http_methods(["GET", "POST"])
-@pesu_api(need_user=False, allow_banned=True)
+@pesu_api(need_user=False, allow_banned=True, seen=lambda r: r.method == "POST")
 def me(request):
     """GET: this phone's Pesu ID (null = not set up). POST {name?, requests_first?, findable?, battery_share?}: change
     it (battery_share: "on" / "off" — talk_battery)."""
@@ -631,7 +658,7 @@ def _my_chat(request, chat_id):
 
 
 @require_http_methods(["GET"])
-@pesu_api(need_agreed=False)
+@pesu_api(need_agreed=False, seen=False)
 def chats(request):
     """{chats: my chats (with my requests still waiting), requests: requests waiting for me, me}."""
     me_ = request.pesu
@@ -773,7 +800,7 @@ def find(request):
 
 
 @require_http_methods(["GET"])
-@pesu_api()
+@pesu_api(seen=not_notification)
 def chat_thread(request, chat_id):
     """A chat's messages, newest page (?before=<id> older, ?after=<id> newer). Reading marks them read — except a
     request I haven't answered (the sender isn't told it was seen)."""
@@ -820,7 +847,7 @@ def chat_thread(request, chat_id):
 
 @csrf_exempt
 @require_http_methods(["POST"])
-@pesu_api(web=False)
+@pesu_api(web=False, seen=False)
 def battery(request):
     """POST {level, charging}: this phone's battery now — kept only while battery sharing is on (talk_battery)."""
     answer, status = talk_battery.report(request.pesu, json_body(request) or {})
