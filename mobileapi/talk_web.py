@@ -130,6 +130,13 @@ def touch(link):
         link.last_used_at = now
 
 
+def support_on(user):
+    """"SyncUp Support" (the chat with admin) shows in this browser's Talk like on the phone: signed in, chat switched
+    on, and not a support agent (they use the inbox)."""
+    account = user.account if user.account_id else None
+    return bool(account is not None and account.is_active and not account.admin_chat_mode and AppConfig.load().chat_enabled)
+
+
 def link_dict(link):
     return {"id": link.id, "browser": link.browser or "A browser", "state": link.state,
             "linked_ms": _ms(link.linked_at), "last_used_ms": _ms(link.last_used_at or link.linked_at)}
@@ -208,7 +215,7 @@ def state(request):
         from .pesu import me_dict
         return JsonResponse({"state": "linked", "browser": link.browser, "stay_days": link.user.web_stay_days,
                              "me": me_dict(link.user), "can_find": link.user.account_id is not None,
-                             "link": link.id})
+                             "link": link.id, "support": support_on(link.user)})
     now = timezone.now()
     if (link.state == "waiting" and now > link.code_expires_at) or (link.state == "asked" and now - link.asked_at > ASK_LIFE):
         return JsonResponse({"state": "expired"})

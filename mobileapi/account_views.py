@@ -111,9 +111,10 @@ def signup(request):
 @require_http_methods(["POST"])
 @app_token_required
 def profile_update(request):
-    """Add or change email / phone (current password required) and set or change the username.
+    """Add or change email / phone (current password required), set or change the username, change the name.
 
-    Body: any of {email, phone, username, current_password}. An empty string removes email or phone
+    Body: any of {name, email, phone, username, current_password}. The name (user, 12 Dec 2026: SyncUp Settings
+    had no place to change it) needs no password; it can't be blank. An empty string removes email or phone
     only if the account keeps another way to sign in. Returns the updated user."""
     data = json_body(request)
     if data is None:
@@ -138,6 +139,15 @@ def profile_update(request):
 
     if ("email" in changes or "phone" in changes) and not account.check_password(data.get("current_password") or ""):
         return _bad("Your current password is incorrect", status=403)
+
+    if "name" in data:
+        name = " ".join(str(data.get("name") or "").split())
+        if not name:
+            return _bad("Enter your name")
+        if len(name) > 100:
+            return _bad("That name is too long (up to 100 letters)")
+        if name != account.name:
+            changes["name"] = name
 
     if "username" in data:
         raw = (data.get("username") or "").strip()

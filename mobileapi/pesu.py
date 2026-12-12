@@ -234,8 +234,8 @@ def me_dict(user, account=None):
         "findable": user.findable, "account": user.account_id is not None, "banned": user.banned_at is not None,
         # Made with the account but the rules not agreed yet; and whether it's switched on (18+ by date of birth).
         "agreed": user.adult_at is not None, "active": reachable(user),
-        # Battery sharing (talk_battery): "" off, "people", "chats".
-        "battery_share": user.battery_share,
+        # Battery sharing (talk_battery): "on" (everyone, by default) or "off".
+        "battery_share": "on" if talk_battery.sharing(user) else "off",
     }
 
 
@@ -427,7 +427,7 @@ def media(request):
 @pesu_api(need_user=False, allow_banned=True)
 def me(request):
     """GET: this phone's Pesu ID (null = not set up). POST {name?, requests_first?, findable?, battery_share?}: change
-    it (battery_share: "" off, "people", "chats" — talk_battery)."""
+    it (battery_share: "on" / "off" — talk_battery)."""
     user = request.pesu
     if request.method == "POST":
         if user is None:
@@ -446,7 +446,8 @@ def me(request):
         if fields:
             user.save(update_fields=fields)
         if "battery_share" in body:
-            talk_battery.set_share(user, str(body.get("battery_share") or ""))
+            v = body.get("battery_share")
+            talk_battery.set_share(user, v is True or str(v).lower() in ("on", "true", "1"))
     return JsonResponse({"me": me_dict(user) if user else None, "can_find": request.pesu_account is not None})
 
 
@@ -636,6 +637,10 @@ def chats(request):
     reacted = _reacted_lines(me_, rows, lasts)
     out, waiting = [], []
     for c in rows:
+        # Opened by the other person without a message yet (New chat goes straight to the chat; user, 12 Dec 2026):
+        # nothing to show me until their first message comes.
+        if c.b_id == me_.id and not c.last_id:
+            continue
         unread = c.ua if c.a_id == me_.id else c.ub
         d = chat_dict(c, me_, lasts.get(c.last_id), unread, blocked)
         d["reacted"] = reacted.get(c.id)
@@ -705,7 +710,6 @@ def start_chat(request):
     peer = PesuUser.objects.filter(code=code, banned_at__isnull=True).select_related("account").first() if code else None
     if not reachable(peer) or PesuBlock.objects.filter(by=peer, who=me_).exists():
         return _no("No one has that Talk ID.", 404)
-    existed = _chat_between(me_, peer) is not None
     chat, refused = _new_chat(me_, peer, "id")
     if refused:
         return refused
@@ -713,8 +717,7 @@ def start_chat(request):
         _, refused = _post(me_, chat, body)
         if refused:
             return refused
-    elif not existed:
-        nudge(peer, chat, "request" if chat.state == "request" else "message")
+    # No words yet: nobody is told — the chat just opens for me, and my first message tells them.
     chat.refresh_from_db()
     return JsonResponse({"chat": chat_dict(chat, me_)})
 
@@ -744,7 +747,6 @@ def find(request):
     peer = ensure_for_account(account) if account is not None and adult(account) else None
     if peer is None or not peer.findable or not reachable(peer) or PesuBlock.objects.filter(by=peer, who=me_).exists():
         return _no("No one with that email or phone number can be found on Talk.", 404)
-    existed = _chat_between(me_, peer) is not None
     chat, refused = _new_chat(me_, peer, "find", force_request=True)
     if refused:
         return refused
@@ -752,8 +754,6 @@ def find(request):
         _, refused = _post(me_, chat, {"text": body.get("text")})
         if refused:
             return refused
-    elif not existed:
-        nudge(peer, chat, "request")
     chat.refresh_from_db()
     return JsonResponse({"chat": chat_dict(chat, me_)})
 

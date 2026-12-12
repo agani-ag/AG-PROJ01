@@ -157,6 +157,21 @@ class ChatTests(PesuCase):
         self.assertEqual((d["chats"][0]["unread"], d["chats"][0]["last"]["text"]), (1, "vanakkam"))
         self.assertEqual(d["chats"][0]["peer"]["code"], a.code)
 
+    def test_opening_a_chat_without_a_message_tells_them_nothing(self):
+        """New chat has no message box (user, 12 Dec 2026): the chat opens for me; they see it, and get a nudge,
+        only with my first message."""
+        ha, a, _ = self.anon("A")
+        hb, b, _ = self.anon("B")
+        r = self.call("post", "pesu/chats/start", {"to": b.code}, ha)
+        self.assertEqual(r.status_code, 200, r.content)
+        chat_id = r.json()["chat"]["id"]
+        self.push.assert_not_called()
+        self.assertEqual([c["id"] for c in self.call("get", "pesu/chats", headers=ha).json()["chats"]], [chat_id])
+        self.assertEqual(self.call("get", "pesu/chats", headers=hb).json()["chats"], [])
+        self.assertEqual(self.call("post", f"pesu/chats/{chat_id}/send", {"text": "hello"}, ha).status_code, 200)
+        self.assertEqual([c["id"] for c in self.call("get", "pesu/chats", headers=hb).json()["chats"]], [chat_id])
+        self.assertTrue(self.push.called)
+
     def test_reading_marks_read_and_pages(self):
         ha, a, _ = self.anon("A")
         hb, b, _ = self.anon("B")

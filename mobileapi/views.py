@@ -24,7 +24,7 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 
 from . import fcm, notifications_api, site_tokens
-from .auth import app_token_required, json_body
+from .auth import app_token_or_talk_web, app_token_required, json_body
 from .identity import BAD_LOGIN_MESSAGE, LOGIN_MODES, NORMALIZERS
 from .models import (
     PartnerConnection,
@@ -583,7 +583,7 @@ def _chat_unread_count(account):
 
 
 @require_http_methods(["GET"])
-@app_token_required
+@app_token_or_talk_web
 def chat_unread(request):
     """Chat button badge. For a support agent: messages awaiting reply across all users.
     For a normal user: their own unread admin messages.

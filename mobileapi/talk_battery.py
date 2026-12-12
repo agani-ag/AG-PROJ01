@@ -1,8 +1,7 @@
 """Talk: share your real battery level with the people you talk to (user, 12 Dec 2026 — app release 15).
 
-* Off until the person turns it on (PesuUser.battery_share = ""). On, they pick who: "people" = their People
-  connections (signed in only), or "chats" = anyone with a Talk chat with them.
-* Fair swap: you see someone's battery only while you share yours too.
+* ON for everyone by default; the person can turn it off (PesuUser.battery_share: "" = on, "off" = off; user,
+  12 Dec 2026: no "who can see" choice and no fair swap). It shows to the people they have an open Talk chat with.
 * Only the level (0–100) and charging are kept — nothing else about the phone.
 * A level older than [FRESH] isn't shown at all (too old to mean anything).
 * Shown in a 1:1 chat's header and the person's info page (the app); the chat list and group chats show none.
@@ -17,11 +16,11 @@ from django.db.models import Q
 from django.utils import timezone
 
 from . import fcm, live
-from .models import PeopleConnection, PesuChat, PesuUser
+from .models import PesuChat, PesuUser
 
 logger = logging.getLogger(__name__)
 
-SHARES = ("", "people", "chats")
+OFF = "off"
 FRESH = timedelta(hours=2)
 PING_EVERY = timedelta(minutes=10)
 STALE_AFTER = timedelta(minutes=10)   # opening the chat asks for a new one when it's older than this
@@ -31,25 +30,19 @@ def _ms(dt):
     return int(dt.timestamp() * 1000)
 
 
-def connected(x, y):
-    """[x] and [y] are People connections (both signed in, connected one to one)."""
-    if not x.account_id or not y.account_id:
-        return False
-    a, b = x.account_id, y.account_id
-    return PeopleConnection.objects.filter(state="open").filter(Q(a_id=a, b_id=b) | Q(a_id=b, b_id=a)).exists()
-
-
 def chatting(x, y):
     """[x] and [y] have a Talk chat that's open (a request not yet accepted doesn't count)."""
     return PesuChat.objects.filter(state="open").filter(Q(a=x, b=y) | Q(a=y, b=x)).exists()
 
 
+def sharing(user):
+    return user.battery_share != OFF
+
+
 def in_circle(viewer, owner):
-    """[viewer] is among the people [owner] shares their battery with (whatever [viewer] shares)."""
-    if not owner.battery_share or owner.banned_at or viewer.id == owner.id:
+    """[viewer] may see [owner]'s battery: [owner] shares it and they have an open chat."""
+    if not sharing(owner) or owner.banned_at or viewer.id == owner.id:
         return False
-    if owner.battery_share == "people":
-        return connected(viewer, owner)
     return chatting(viewer, owner)
 
 
@@ -58,37 +51,31 @@ def level_dict(owner):
 
 
 def for_view(viewer, owner):
-    """What [viewer]'s app shows about [owner]'s battery: the level ({level, charging, at_ms}); {"hint": true} when
-    [owner] shares with them but [viewer] doesn't share (the fair-swap invite); None — nothing at all."""
+    """What [viewer]'s app shows about [owner]'s battery: the level ({level, charging, at_ms}), or None."""
     if not in_circle(viewer, owner):
         return None
-    if not viewer.battery_share:
-        return {"hint": True}
     if owner.battery_level is None or owner.battery_at is None or timezone.now() - owner.battery_at > FRESH:
         return None
     return level_dict(owner)
 
 
-def set_share(user, share):
-    """Battery sharing on ("people" / "chats") or off (""): off forgets the level at once."""
-    share = share if share in SHARES else ""
-    if share == "people" and not user.account_id:
-        share = "chats"  # People connections need a sign-in
-    user.battery_share = share
+def set_share(user, on):
+    """Battery sharing on or off: off forgets the level at once."""
+    user.battery_share = "" if on else OFF
     fields = ["battery_share"]
-    if not share:
+    if not on:
         user.battery_level, user.battery_charging, user.battery_at = None, False, None
         fields += ["battery_level", "battery_charging", "battery_at"]
     user.save(update_fields=fields)
 
 
 def _viewers(user):
-    """(chat, peer) for the open chats whose other person may see [user]'s battery (they share too)."""
+    """(chat, peer) for the open chats whose other person may see [user]'s battery."""
     chats = PesuChat.objects.select_related("a", "b").filter(state="open").filter(Q(a=user) | Q(b=user))
     out = []
     for c in chats[:300]:
         peer = c.peer(user)
-        if peer.battery_share and not peer.banned_at and in_circle(peer, user):
+        if not peer.banned_at:
             out.append((c, peer))
     return out
 
@@ -101,7 +88,7 @@ def _tokens(user):
 def report(user, body):
     """{level: 0–100, charging}: [user]'s phone's battery now (pesu.battery; only kept while sharing is on). The
     people who can see it get the change at once over SyncUp Live. → (answer dict, http status)."""
-    if not user.battery_share:
+    if not sharing(user):
         return {"ok": True, "kept": False}, 200
     try:
         level = int(body.get("level"))
@@ -127,7 +114,7 @@ def chat_opened(viewer, owner):
     """[viewer] opened their chat with [owner]: if [owner]'s battery is getting old, ask their phone for a fresh one
     (a silent push; at most one every PING_EVERY). Never fails the request."""
     try:
-        if not viewer.battery_share or not in_circle(viewer, owner):
+        if not in_circle(viewer, owner):
             return
         now = timezone.now()
         if owner.battery_at and now - owner.battery_at < STALE_AFTER:

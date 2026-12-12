@@ -177,3 +177,63 @@ class LinkedTests(WebCase):
         claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
         self.assertLessEqual(claims["exp"] - timezone.now().timestamp(), 10 * 60 + 5)
         self.assertNotIn("acct:*", claims["pub"])
+
+
+class SupportTests(WebCase):
+    """"SyncUp Support" (the chat with admin) in the browser, like on the phone — and nothing else of the account."""
+
+    def setUp(self):
+        super().setUp()
+        cfg = AppConfig.load()
+        cfg.chat_enabled = True
+        cfg.save()
+        for target in ("mobileapi.chat_api._notify_agents_new_message", "mobileapi.live.publish", "mobileapi.live.publish_many"):
+            p = mock.patch(target, return_value=True)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_a_signed_in_browser_writes_to_support_and_reads_the_reply(self):
+        from .models import AppChatMessage
+        token, _ = self.link(self.ha)
+        w = self.web(token)
+        self.assertTrue(self.state(token)["support"])
+        r = self.call("post", "chat/send", {"body": "Help please"}, w)
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(AppChatMessage.objects.get(id=r.json()["message"]["id"]).account, self.acc_a)
+        AppChatMessage.objects.create(account=self.acc_a, sender="admin", body="Hi Asha", read_by_user=False)
+        self.assertEqual(self.call("get", "chat/unread", None, w).json()["count"], 1)
+        r = self.call("get", "chat/thread", None, w)
+        self.assertEqual([m["body"] for m in r.json()["messages"]], ["Help please", "Hi Asha"])
+        self.assertEqual(self.call("get", "chat/unread", None, w).json()["count"], 0)  # read in the browser
+        mine = r.json()["messages"][0]["id"]
+        r = self.call("post", f"chat/messages/{mine}/edit", {"body": "Help please!"}, w)
+        self.assertEqual(r.json()["message"]["body"], "Help please!")
+
+    def test_nothing_else_of_the_account_opens_for_the_browser(self):
+        token, _ = self.link(self.ha)
+        w = self.web(token)
+        for url in ("account/urls", "chat/session", "chat/inbox"):
+            self.assertEqual(self.call("get", url, None, w).status_code, 401, url)
+
+    def test_no_support_signed_out_for_agents_or_switched_off(self):
+        h, _, _ = self.anon("Kavi")
+        token, _ = self.link(h)
+        self.assertFalse(self.state(token)["support"])
+        self.assertEqual(self.call("get", "chat/thread", None, self.web(token)).status_code, 403)
+        token, _ = self.link(self.ha)
+        self.acc_a.admin_chat_mode = True
+        self.acc_a.save()
+        self.assertFalse(self.state(token)["support"])
+        self.acc_a.admin_chat_mode = False
+        self.acc_a.save()
+        cfg = AppConfig.load()
+        cfg.chat_enabled = False
+        cfg.save()
+        self.assertFalse(self.state(token)["support"])
+
+    def test_a_logged_out_browser_cant_reach_support(self):
+        token, _ = self.link(self.ha)
+        self.client.post("/talk/api/logout", "{}", content_type="application/json", HTTP_X_TALK_WEB=token)
+        r = self.call("get", "chat/thread", None, self.web(token))
+        self.assertEqual(r.status_code, 401)
+        self.assertTrue(r.json()["web_logged_out"])

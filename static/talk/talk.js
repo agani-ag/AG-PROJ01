@@ -82,6 +82,8 @@
     battery: "M15.67 4H14V2h-4v2H8.33C7.6 4 7 4.6 7 5.33v15.33C7 21.4 7.6 22 8.33 22h7.33c.74 0 1.34-.6 1.34-1.33V5.33C17 4.6 16.4 4 15.67 4z",
     charging: "M15.67 4H14V2h-4v2H8.33C7.6 4 7 4.6 7 5.33v15.33C7 21.4 7.6 22 8.33 22h7.33c.74 0 1.34-.6 1.34-1.33V5.33C17 4.6 16.4 4 15.67 4zM11 20v-5.5H9L13 7v5.5h2z",
     logout: "M17 7l-1.41 1.41L18.17 11H8v2h10.17l-2.58 2.58L17 17l5-5zM4 5h8V3H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h8v-2H4z",
+    support: "M21 12.22C21 6.73 16.74 3 12 3c-4.69 0-9 3.65-9 9.28-.6.34-1 .98-1 1.72v2c0 1.1.9 2 2 2h1v-6.1c0-3.87 3.13-7 7-7s7 3.13 7 7V19h-8v2h8c1.1 0 2-.9 2-2v-1.22c.59-.31 1-.92 1-1.64v-2.3c0-.7-.41-1.31-1-1.62zM8 13a1 1 0 1 0 2 0 1 1 0 1 0-2 0zm6 0a1 1 0 1 0 2 0 1 1 0 1 0-2 0zm4-1.97C17.52 8.18 15.04 6 12.05 6c-3.03 0-6.29 2.51-6.03 6.45 2.47-1.01 4.33-3.21 4.86-5.89 1.31 2.63 4 4.44 7.12 4.47z",
+    verified: "M23 12l-2.44-2.79.34-3.69-3.61-.82-1.89-3.2L12 2.96 8.6 1.5 6.71 4.69 3.1 5.5l.34 3.7L1 12l2.44 2.79-.34 3.7 3.61.82L8.6 22.5l3.4-1.47 3.4 1.46 1.89-3.19 3.61-.82-.34-3.69L23 12zm-12.91 4.72l-3.8-3.81 1.48-1.48 2.32 2.33 5.85-5.87 1.48 1.48-7.33 7.35z",
     newChat: "M20 2H4a2 2 0 0 0-2 2v18l4-4h14a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2zm-3 9h-4v4h-2v-4H7V9h4V5h2v4h4z",
   };
   function iconBtn(name, title, onclick) {
@@ -119,8 +121,9 @@
     if (sameDay(ms, Date.now() - 86400000)) return "yesterday at " + timeText(ms);
     return dayText(ms) + " at " + timeText(ms);
   }
-  var COLOURS = ["#2563EB", "#16A34A", "#DB2777", "#EA580C", "#7C3AED", "#4F46E5", "#B45309", "#BE123C"];
-  function hash(s) { var x = 0; for (var i = 0; i < s.length; i++) x = (x * 31 + s.charCodeAt(i)) | 0; return Math.abs(x); }
+  // The app's avatar colours, picked the app's way (Kotlin String.hashCode() and 0x7fffffff), so a person has the same colour on both.
+  var COLOURS = ["#2563EB", "#16A34A", "#7C3AED", "#DB2777", "#EA580C", "#4F46E5", "#C026D3", "#CA8A04"];
+  function hash(s) { var x = 0; for (var i = 0; i < s.length; i++) x = (x * 31 + s.charCodeAt(i)) | 0; return x & 0x7fffffff; }
   function initials(name, fallback) {
     // Like the app (ui/ChatExtras.kt initials): first + last word, or a one-word name's first two letters;
     // brackets, dots and emoji left out ("Kavi (test)" → KT).
@@ -385,6 +388,8 @@
       me: state.me, canFind: !!state.can_find, link: state.link, stay: state.stay_days, browser: state.browser,
       chats: [], requests: [], groups: [], groupUnread: 0, loaded: false,
       open: null, thread: null, query: "", found: null, online: {},
+      // SyncUp Support (the chat with admin) among the chats, like the phone: signed in, not an agent, chat on.
+      support: !!state.support, sup: null, agentsOn: false,
     };
     buildApp();
     refreshList();
@@ -412,7 +417,14 @@
       S.canFind = !!d.can_find;
     });
     var b = S.me && S.me.account ? call("GET", "pesu/groups").then(function (d) { if (S) S.groups = d.groups || []; }).catch(function () { }) : Promise.resolve();
-    return Promise.all([a, b]).then(function () { if (S) { S.loaded = true; drawList(); } }).catch(function (e) { toast(e.message); });
+    var c = S.support ? call("GET", "chat/unread").then(function (d) {
+      if (!S) return;
+      var before = S.sup;
+      S.sup = { count: d.count || 0, last: d.last || null };
+      // A new reply from SyncUp Support: tell the person (as for chats), unless it's open and showing.
+      if (before && S.sup.count > before.count && S.sup.last && S.sup.last.sender === "admin") notifySupport(S.sup.last);
+    }).catch(function () { }) : Promise.resolve();
+    return Promise.all([a, b, c]).then(function () { if (S) { S.loaded = true; drawList(); } }).catch(function (e) { toast(e.message); });
   }
 
   // ================================================================================================ the page
@@ -469,7 +481,7 @@
   // ---------------------------------------------------------------------------------------------- the list
   function unreadTotal() {
     if (!S) return 0;
-    return S.chats.reduce(function (n, c) { return n + (c.unread || 0); }, 0) + S.requests.length + S.groupUnread;
+    return S.chats.reduce(function (n, c) { return n + (c.unread || 0); }, 0) + S.requests.length + S.groupUnread + ((S.sup && S.sup.count) || 0);
   }
 
   function drawList() {
@@ -484,6 +496,7 @@
     }
     var items = S.chats.map(function (c) { return { at: c.at_ms, row: function () { return chatRow(c); } }; })
       .concat(S.groups.map(function (g) { return { at: g.at_ms, row: function () { return groupRow(g); } }; }))
+      .concat(S.support ? [{ at: (S.sup && S.sup.last && S.sup.last.at_ms) || 0, row: supportRow }] : [])
       .sort(function (a, b) { return b.at - a.at; });
     if (S.requests.length && items.length) rows.push(h("div", { class: "section", text: "Chats" }));
     items.forEach(function (i) { rows.push(i.row()); });
@@ -504,6 +517,21 @@
       h("div", { class: "mid" },
         h("div", { class: "top" }, h("span", { class: "name", text: label(peer) }), h("span", { class: "when", text: listWhen(c.at_ms) })),
         h("div", { class: "last" }, line, c.unread ? h("span", { class: "badge", text: c.unread }) : null)));
+  }
+
+  function supportAvatar(small) {
+    return h("div", { class: "avatar support" + (small ? " sm" : "") }, svg(ICON.support), S.agentsOn ? h("span", { class: "dot" }) : null);
+  }
+  function supportRow() {
+    var on = S.open && S.open.type === "support", sup = S.sup || {}, last = sup.last, unread = sup.count || 0;
+    var line = !last ? lastLine("", null, "Ask us anything — we'll reply here")
+      : lastLine(last.sender === "user" ? "You: " : "", last.image ? { media: { kind: "image" }, text: last.body } : { text: last.body });
+    return h("div", { class: "row" + (on ? " on" : ""), onclick: function () { openChat("support", 0); } },
+      supportAvatar(false),
+      h("div", { class: "mid" },
+        h("div", { class: "top" }, h("span", { class: "name sup" + (unread ? " strong" : "") }, "SyncUp Support"),
+          h("span", { class: "verified", title: "Official" }, svg(ICON.verified)), h("span", { class: "when", text: last ? listWhen(last.at_ms) : "" })),
+        h("div", { class: "last" }, line, unread ? h("span", { class: "badge", text: unread > 99 ? "99+" : unread }) : null)));
   }
 
   function groupRow(g) {
@@ -547,16 +575,18 @@
 
   function newChat() {
     var input = h("input", { type: "text", placeholder: S.canFind ? "SYNC ID, email or phone number" : "Their SYNC ID (SYNC-XXXX-XXXX)", autocomplete: "off" });
-    var text = h("textarea", { rows: 3, placeholder: "Your first message (optional)" });
-    dialog("New chat", S.canFind ? "Message someone by their SYNC ID — or, signed in, find people by their email or phone (they get a request)." : "Message someone by their SYNC ID.",
-      [input, h("div", { style: "height:10px" }), text], "Start", function (close) {
-        var q = input.value.trim();
-        if (!q) return toast("Type their SYNC ID.");
-        var code = q.replace(/[^A-Za-z0-9]/g, "").toUpperCase().replace(/^SYNC(?=.{8}$)/, "");
-        var p = code.length === 8 && !/@/.test(q) ? call("POST", "pesu/chats/start", { to: code, text: text.value.trim() || undefined })
-          : S.canFind ? call("POST", "pesu/find", { q: q, text: text.value.trim() || undefined }) : Promise.reject(new Error("That isn't a SYNC ID."));
-        p.then(function (d) { close(); refreshList().then(function () { if (d.chat) openChat("chat", d.chat.id); }); }).catch(function (e) { toast(e.message); });
-      });
+    // No message here (user, 12 Dec 2026): find them, the chat opens, write there. They hear nothing until the first message.
+    var go = function (close) {
+      var q = input.value.trim();
+      if (!q) return toast("Type their SYNC ID.");
+      var code = q.replace(/[^A-Za-z0-9]/g, "").toUpperCase().replace(/^SYNC(?=.{8}$)/, "");
+      var p = code.length === 8 && !/@/.test(q) ? call("POST", "pesu/chats/start", { to: code })
+        : S.canFind ? call("POST", "pesu/find", { q: q }) : Promise.reject(new Error("That isn't a SYNC ID."));
+      p.then(function (d) { close(); refreshList().then(function () { if (d.chat) openChat("chat", d.chat.id); }); }).catch(function (e) { toast(e.message); });
+    };
+    var closer = dialog("New chat", (S.canFind ? "Type their SYNC ID — or, signed in, their email or phone number." : "Type their SYNC ID.")
+      + " The chat opens; they see it when you send your first message.", [input], "Open chat", go);
+    input.addEventListener("keydown", function (ev) { if (ev.key === "Enter") { ev.preventDefault(); go(closer); } });
     setTimeout(function () { input.focus(); }, 50);
   }
 
@@ -565,7 +595,7 @@
     if (!S) return;
     if (S.thread) S.thread.close();
     S.open = { type: type, id: id };
-    S.thread = new Thread(type, id);
+    S.thread = type === "support" ? new SupportThread() : new Thread(type, id);
     el.app.classList.add("open");
     drawList();
     S.thread.load().then(function () { if (jumpTo) S.thread && S.thread.jump(jumpTo); });
@@ -711,12 +741,10 @@
       return { text: on + " of " + this.members.length + " on Talk" };
     }
     var peer = (this.chat && this.chat.peer) || {};
-    var b = batteryShown(this.chat && this.chat.peer_battery);
-    var bt = b ? "Battery " + b.level + "%" + (b.charging ? ", charging" : "") : "";
     var seen = Math.max(peer.last_seen_ms || 0, this.wentAt);
-    if (this.online) return { text: "Online" + (bt ? " · " + bt : peer.name ? " · " + syncId(peer.shown || peer.code) : "") };
-    if (seen) return { text: (bt ? "Seen " : "Last seen ") + seenText(seen) + (bt ? " · " + bt : "") };
-    return { text: bt || (peer.name ? syncId(peer.shown || peer.code) : "") };
+    if (this.online) return { text: "Online" + (peer.name ? " · " + syncId(peer.shown || peer.code) : "") };
+    if (seen) return { text: "Last seen " + seenText(seen) };
+    return { text: peer.name ? syncId(peer.shown || peer.code) : "" };
   };
 
   T.memberName = function (account) {
@@ -733,6 +761,8 @@
         peer ? avatar(label(peer), peer.code, true, this.online) : avatar(this.title(), "g" + this.id, true),
         h("div", { style: "min-width:0" }, h("div", { class: "n", text: this.title() }), sub.text ? h("div", { class: "s" + (sub.hi ? " hi" : ""), text: sub.text }) : null)),
       this.loaded ? iconBtn("search", "Search this chat", function () { self.openFind(); }) : null,
+      // Their battery (user, 12 Dec 2026): a drawn battery + "76%", between Search and More — no emoji, no words.
+      this.loaded && peer ? batteryBadge(batteryShown(this.chat && this.chat.peer_battery), function () { self.info(); }) : null,
       this.loaded ? iconBtn("more", "More", function (ev) { self.chatMenu(ev); }) : null);
   };
 
@@ -1229,24 +1259,259 @@
     parts.push(h("div", { class: "center" }, avatar(label(peer), peer.code), h("p", { text: syncId(peer.shown || peer.code) })));
     if (shown) {
       parts.push(h("div", { class: "battery-card" },
-        h("div", { class: "lv", style: "color:" + batteryColour(shown.level) }, svg(ICON[shown.charging ? "charging" : "battery"]), shown.level + "%"),
+        h("div", { class: "lv" }, batteryGlyph(shown.level, shown.charging, 40), shown.level + "%"),
         h("div", { class: "note", text: (shown.charging ? "Charging" : "Not charging") + " · updated " + seenText(shown.at_ms) }),
         h("p", { text: (peer.name || "They") + " share their battery with you. It updates live while you both have SyncUp open." })));
-    } else if (b && b.hint) {
-      parts.push(h("div", { class: "battery-card" }, h("b", { text: "Share yours to see " + (peer.name ? peer.name + "'s" : "their") + " battery" }),
-        h("p", { text: (peer.name || "They") + " share their battery. You'll see it once you share yours too — turn it on in SyncUp on your phone: Talk, then Settings, then Battery." })));
     }
     dialog(label(peer), null, parts, null);
+  };
+
+  // ================================================================================================ SyncUp Support
+  // The chat with admin, as one of Talk's chats (like the phone): the same chat/… API the app uses. Words and
+  // photos; your own messages can be edited or deleted; ✓✓ when SyncUp has read them.
+  function SupportThread() {
+    var self = this;
+    this.type = "support"; this.id = 0; this.messages = []; this.pending = []; this.upto = 0;
+    this.hasMore = false; this.loaded = false; this.closed = false;
+    this.readUpto = 0; this.adminTyping = false; this.adminOnline = false; this.images = false; this.typedAt = 0;
+    this.head = h("div", { class: "chat-head" });
+    this.msgs = h("div", { class: "msgs", onscroll: function () { if (self.msgs.scrollTop < 80) self.loadOlder(); } });
+    this.bottom = h("div");
+    el.main.replaceChildren(this.head, this.msgs, this.bottom);
+    this.msgs.replaceChildren(h("div", { class: "spinner" }));
+    this.bottom.replaceChildren(this.buildComposer());
+    this.drawHead();
+  }
+  var ST = SupportThread.prototype;
+  ST.close = function () { this.closed = true; };
+  ST.atEnd = T.atEnd; ST.scrollEnd = T.scrollEnd;
+  ST.take = function (d) {
+    this.readUpto = Math.max(this.readUpto, d.read_upto_id || 0);
+    this.adminTyping = !!d.admin_typing; this.adminOnline = !!d.admin_online; this.images = !!d.images;
+    if (this.attachBtn) this.attachBtn.classList.toggle("hidden", !this.images);
+  };
+  ST.add = function (list) {
+    var self = this, have = {};
+    this.messages.forEach(function (m) { have[m.id] = true; });
+    var fresh = (list || []).filter(function (m) { return !have[m.id]; });
+    if (!fresh.length) return false;
+    fresh.forEach(function (m) {
+      if (m.sender === "user" && !m.image) {
+        var i = self.pending.findIndex(function (p) { return !p.failed && p.text === (m.body || "").trim(); });
+        if (i >= 0) self.pending.splice(i, 1);
+      }
+      if (m.id > self.upto) self.upto = m.id;
+    });
+    this.messages = this.messages.concat(fresh).sort(function (a, b) { return a.id - b.id; });
+    return true;
+  };
+  ST.load = function () {
+    var self = this;
+    return call("GET", "chat/thread").then(function (d) {
+      if (self.closed) return;
+      self.take(d); self.add(d.messages); self.hasMore = d.has_more; self.loaded = true;
+      self.draw(); self.scrollEnd();
+      refreshSoon();  // read now: the list's count follows
+    }).catch(function (e) { if (!self.closed) self.msgs.replaceChildren(h("div", { class: "empty" }, h("p", { text: e.message }))); });
+  };
+  ST.poll = function () {
+    var self = this;
+    if (!this.loaded || this.closed || this.polling) return;
+    this.polling = true;
+    // Every 8th time the newest page again: edits and deletes of earlier messages show too.
+    var whole = (this.polls = (this.polls || 0) + 1) % 8 === 0 && this.messages.length;
+    var before = JSON.stringify([this.readUpto, this.adminTyping, this.adminOnline]);
+    call("GET", "chat/thread", whole ? null : { after: this.upto || 0 }).then(function (d) {
+      if (self.closed) return;
+      var changed;
+      if (whole) {
+        var page = d.messages || [], from = page.length ? page[0].id : self.upto + 1;
+        var old = JSON.stringify(self.messages.filter(function (m) { return m.id >= from; }));
+        self.messages = self.messages.filter(function (m) { return m.id < from; });
+        self.add(page);
+        changed = JSON.stringify(self.messages.filter(function (m) { return m.id >= from; })) !== old;
+      } else changed = self.add(d.messages);
+      self.take(d);
+      if (changed || before !== JSON.stringify([self.readUpto, self.adminTyping, self.adminOnline])) { var e = self.atEnd(); self.draw(); if (e) self.scrollEnd(); }
+      if (changed) refreshSoon();
+    }).catch(function () { }).then(function () { self.polling = false; });
+  };
+  ST.loadOlder = function () {
+    var self = this;
+    if (!this.hasMore || this.loadingOlder || !this.messages.length) return;
+    this.loadingOlder = true;
+    var box = this.msgs, h0 = box.scrollHeight;
+    call("GET", "chat/thread", { before: this.messages[0].id }).then(function (d) {
+      if (self.closed) return;
+      self.add(d.messages); self.hasMore = d.has_more; self.draw();
+      box.scrollTop = box.scrollHeight - h0;
+    }).catch(function (e) { toast(e.message); }).then(function () { self.loadingOlder = false; });
+  };
+  ST.drawHead = function () {
+    var self = this;
+    var sub = this.adminTyping ? { text: "typing…", hi: true } : { text: this.adminOnline || S.agentsOn ? "Online" : "We reply as soon as we can" };
+    this.head.replaceChildren(
+      h("button", { class: "icon-btn back", title: "Back", onclick: function () { self.close(); S.thread = null; S.open = null; drawEmpty(); drawList(); } }, svg(ICON.back)),
+      h("div", { class: "who", style: "cursor:default" }, supportAvatar(true),
+        h("div", { style: "min-width:0" },
+          h("div", { class: "n" }, "SyncUp Support", h("span", { class: "verified", title: "Official" }, svg(ICON.verified))),
+          h("div", { class: "s" + (sub.hi ? " hi" : ""), text: sub.text }))));
+  };
+  ST.draw = function () {
+    if (this.closed) return;
+    this.drawHead();
+    var self = this, out = [], lastDay = 0;
+    if (this.hasMore) out.push(h("div", { class: "day", text: "Scroll up for older messages" }));
+    if (!this.messages.length && !this.pending.length) out.push(h("div", { class: "empty" }, h("p", { text: "Ask us anything — we'll reply here." })));
+    this.messages.forEach(function (m) {
+      if (!lastDay || !sameDay(lastDay, m.created_at_ms)) out.push(h("div", { class: "day", text: dayText(m.created_at_ms) }));
+      lastDay = m.created_at_ms;
+      out.push(self.row(m));
+    });
+    this.pending.forEach(function (p) {
+      out.push(h("div", { class: "msg mine " + (p.failed ? "failed" : "pending"), title: p.failed ? "Not sent — click to try again" : "", onclick: p.failed ? function () { self.retry(p); } : null },
+        h("div", { class: "bubble" }, p.text, p.failed
+          ? h("span", { class: "meta" }, svg(ICON.alert), "Not sent · click to retry")
+          : h("span", { class: "meta", title: "Sending" }, svg(ICON.clock)))));
+    });
+    if (this.adminTyping) out.push(h("div", { class: "typing", text: "SyncUp Support is typing…" }));
+    this.msgs.replaceChildren.apply(this.msgs, out);
+  };
+  ST.row = function (m) {
+    var self = this, mine = m.sender === "user", bubble = h("div", { class: "bubble" });
+    if (m.image) bubble.appendChild(h("img", { class: "pic", src: sized(m.image.url, 800), alt: "Photo", loading: "lazy", onclick: function () { view({ url: m.image.url }); } }));
+    if (m.body) add(bubble, linkify(m.body));
+    var seen = mine && m.id <= this.readUpto;
+    bubble.appendChild(h("span", { class: "meta" }, (m.edited ? "Edited · " : "") + timeText(m.created_at_ms),
+      mine ? h("span", { class: "tk" + (seen ? " seen" : ""), title: seen ? "Seen" : "Sent" }, svg(ICON[seen ? "ticks" : "tick"])) : null));
+    var wrap = h("div", { class: "msg" + (mine ? " mine" : ""), "data-id": m.id }, bubble,
+      h("div", { class: "tools" }, h("button", { title: "More", "aria-label": "More", onclick: function (ev) { ev.stopPropagation(); self.msgMenu(ev, m); } }, svg(ICON.dots))));
+    wrap.addEventListener("contextmenu", function (ev) { ev.preventDefault(); self.msgMenu(ev, m); });
+    return wrap;
+  };
+  ST.msgMenu = function (ev, m) {
+    var self = this, mine = m.sender === "user", text = m.body || (m.image && m.image.url) || "";
+    menu(ev.currentTarget || ev.target, [
+      text ? ["Copy", function () { navigator.clipboard.writeText(text).then(function () { toast("Copied."); }); }, false, "copy"] : null,
+      mine && m.body ? ["Edit", function () { self.edit(m); }, false, "edit"] : null,
+      mine ? ["Delete", function () { self.del(m); }, true, "trash"] : null,
+    ], null, null, ev.clientX, ev.clientY);
+  };
+  ST.edit = function (m) {
+    var self = this, box = h("textarea", { rows: 3 });
+    box.value = m.body;
+    dialog("Edit message", null, [box], "Save", function (close) {
+      var t = box.value.trim();
+      if (!t && !m.image) return toast("Type a message.");
+      call("POST", "chat/messages/" + m.id + "/edit", { body: t }).then(function (d) {
+        close();
+        if (d.message) { var i = self.messages.findIndex(function (x) { return x.id === m.id; }); if (i >= 0) self.messages[i] = d.message; }
+        self.draw();
+      }).catch(function (e) { toast(e.message); });
+    });
+  };
+  ST.del = function (m) {
+    var self = this;
+    confirmBox("Delete this message?", "It goes for you and for SyncUp, with its photo.", "Delete", function () {
+      call("POST", "chat/messages/" + m.id + "/delete", {}).then(function () {
+        self.messages = self.messages.filter(function (x) { return x.id !== m.id; }); self.draw(); refreshSoon();
+      }).catch(function (e) { toast(e.message); });
+    });
+  };
+  ST.buildComposer = function () {
+    var self = this;
+    this.box = h("textarea", { rows: 1, placeholder: "Message", "aria-label": "Message",
+      oninput: function () { var b = self.box; b.style.height = "auto"; b.style.height = Math.min(160, b.scrollHeight) + "px"; self.typed(); },
+      onkeydown: function (ev) { if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); self.sendText(); } },
+      onpaste: function (ev) {
+        var files = ev.clipboardData && ev.clipboardData.files;
+        if (files && files.length && self.images && /^image\//.test(files[0].type)) { ev.preventDefault(); self.sendPhoto(files[0]); }
+      } });
+    this.uploadBar = h("div", { class: "upload hidden" });
+    this.fileIn = h("input", { type: "file", accept: "image/*", class: "hidden", onchange: function () { var f = self.fileIn.files[0]; self.fileIn.value = ""; if (f) self.sendPhoto(f); } });
+    this.attachBtn = iconBtn("image", "Send a photo", function () { self.fileIn.click(); });
+    this.attachBtn.classList.add("hidden");
+    var send = h("button", { class: "send", title: "Send", "aria-label": "Send", onclick: function () { self.sendText(); } }, svg(ICON.send));
+    return h("div", { class: "compose" }, this.uploadBar, h("div", { class: "line" }, this.attachBtn, this.box, this.fileIn, send));
+  };
+  ST.typed = function () {
+    var now = Date.now();
+    if (!this.box.value.trim() || now - this.typedAt < 4000) return;
+    this.typedAt = now;
+    call("POST", "chat/typing", {}).catch(function () { });
+  };
+  ST.post = function (body) {
+    var self = this;
+    return call("POST", "chat/send", body).then(function (d) {
+      if (d.message) self.add([d.message]);
+      self.draw(); self.scrollEnd(); refreshSoon();
+    });
+  };
+  ST.sendText = function () {
+    var text = this.box.value.trim();
+    if (!text) return;
+    this.box.value = ""; this.box.style.height = "auto";
+    var p = { text: text, failed: false };
+    this.pending.push(p);
+    this.draw(); this.scrollEnd();
+    this.deliver(p);
+  };
+  ST.deliver = function (p) {
+    var self = this;
+    this.post({ body: p.text }).then(function () {
+      var i = self.pending.indexOf(p);
+      if (i >= 0) self.pending.splice(i, 1);
+      self.draw();
+    }).catch(function (e) { p.failed = true; self.draw(); toast(e.message); });
+  };
+  ST.retry = function (p) { p.failed = false; this.draw(); this.deliver(p); };
+  ST.sendPhoto = function (file) {
+    var self = this, caption = this.box.value.trim(), bar = h("progress", { max: 100, value: 0 });
+    this.box.value = "";
+    this.uploadBar.replaceChildren("Sending the photo… ", bar);
+    this.uploadBar.classList.remove("hidden");
+    var done = function () { self.uploadBar.classList.add("hidden"); };
+    shrink(file).then(function (f) {
+      return call("POST", "chat/image", {}).then(function (signed) {
+        if (f.size > signed.max_bytes) throw new Error("That's too big to send (up to " + Math.round(signed.max_bytes / 1048576) + " MB).");
+        return upload(signed, f, function (x) { bar.value = Math.round(x * 100); });
+      });
+    }).then(function (result) { return self.post({ body: caption, image: result }); }).then(done).catch(function (e) {
+      done();
+      if (caption && !self.box.value) self.box.value = caption;
+      toast(e.message || "Couldn't send it.");
+    });
   };
 
   // ================================================================================================ battery
   function batteryShown(b) { return b && !b.hint && b.level != null && Date.now() - b.at_ms < 2 * 3600000 ? b : null; }
   function batteryColour(l) { return l <= 15 ? "#DC2626" : l <= 30 ? "#D97706" : "#16A34A"; }
+  // A battery drawn to the level (like the app's BatteryGlyph): outline, nub, coloured fill, a bolt while charging.
+  function batteryGlyph(level, charging, width) {
+    var NS = "http://www.w3.org/2000/svg", s = document.createElementNS(NS, "svg");
+    var lv = Math.max(0, Math.min(100, level || 0)), col = batteryColour(lv);
+    s.setAttribute("viewBox", "0 0 28 14"); s.setAttribute("width", width || 26); s.setAttribute("height", Math.round((width || 26) / 2));
+    s.setAttribute("class", "batt-glyph"); s.setAttribute("aria-hidden", "true");
+    function el(tag, a) { var e = document.createElementNS(NS, tag); Object.keys(a).forEach(function (k) { e.setAttribute(k, a[k]); }); s.appendChild(e); return e; }
+    el("rect", { x: 0.9, y: 0.9, width: 23.2, height: 12.2, rx: 3, fill: "none", stroke: "currentColor", "stroke-width": 1.6, opacity: 0.75 });
+    el("rect", { x: 25, y: 4.5, width: 2.2, height: 5, rx: 1, fill: "currentColor", opacity: 0.75 });
+    if (lv > 0) el("rect", { x: 2.6, y: 2.6, width: Math.max(1.5, 19.8 * lv / 100), height: 8.8, rx: 1.6, fill: col });
+    if (charging) el("path", { d: "M14.2 1.6 8.6 7.7h3.6l-1.4 4.7 5.6-6.2h-3.6z", fill: "currentColor", stroke: "var(--panel)", "stroke-width": 1.1, "stroke-linejoin": "round" });
+    return s;
+  }
+  function batteryBadge(b, onclick) {
+    if (!b) return null;
+    var words = "Battery " + b.level + " percent" + (b.charging ? ", charging" : "");
+    return h("button", { class: "batt", title: words, "aria-label": words, onclick: onclick }, batteryGlyph(b.level, b.charging, 24), h("span", { text: b.level + "%" }));
+  }
 
   // ================================================================================================ menus, dialogs
-  var openMenu = null;
-  function closeMenu() { if (openMenu) { openMenu.remove(); openMenu = null; } }
-  document.addEventListener("click", function () { closeMenu(); });
+  var openMenu = null, openAnchor = null;
+  function closeMenu() { if (openMenu) { openMenu.remove(); openMenu = null; openAnchor = null; } }
+  // A click anywhere else closes it — not the very click on the button that opened it.
+  document.addEventListener("click", function (e) {
+    if (openMenu && !openMenu.contains(e.target) && !(openAnchor && openAnchor.contains && openAnchor.contains(e.target))) closeMenu();
+  });
   document.addEventListener("keydown", function (e) { if (e.key === "Escape") { closeMenu(); var v = document.querySelector(".veil,.viewer"); if (v) v.remove(); } });
   function menu(anchor, items, emojis, onEmoji, x, y) {
     closeMenu();
@@ -1265,7 +1530,7 @@
     if (top + m.offsetHeight > window.innerHeight - 8) top = Math.max(8, (y != null ? y : r.top) - m.offsetHeight - 4);
     m.style.left = left + "px"; m.style.top = top + "px";
     openMenu = m;
-    setTimeout(function () { openMenu = m; }, 0);
+    openAnchor = anchor && anchor.nodeType === 1 ? anchor : null;
   }
   function dialog(title, text, body, okText, onOk) {
     var veil, close = function () { veil.remove(); };
@@ -1369,6 +1634,22 @@
 
   function checkOnline() {
     if (!S || !relay || !relay.up()) return;
+    // The list (user, 12 Dec 2026: the dot everywhere a person shows, like the phone).
+    var codes = [], seen = {};
+    S.chats.concat(S.requests).forEach(function (c) { var k = c.peer && c.peer.code; if (k && !seen[k] && codes.length < 40) { seen[k] = 1; codes.push(k); } });
+    var asks = codes.map(function (code) {
+      return relay.who("pesu:" + code).then(function (r) { return [code, (r.subs || r.people || []).length > 0]; }, function () { return [code, !!S.online[code]]; });
+    });
+    if (S.support) asks.push(relay.who("agents").then(function (r) { return ["#agents", (r.subs || r.people || []).length > 0]; }, function () { return ["#agents", S.agentsOn]; }));
+    Promise.all(asks).then(function (res) {
+      if (!S) return;
+      var changed = false;
+      res.forEach(function (x) {
+        if (x[0] === "#agents") { if (S.agentsOn !== x[1]) { S.agentsOn = x[1]; changed = true; } }
+        else if (!!S.online[x[0]] !== x[1]) { S.online[x[0]] = x[1]; changed = true; }
+      });
+      if (changed) { drawList(); if (S.thread && S.thread.type === "support") S.thread.drawHead(); }
+    });
     var t = S.thread;
     if (t && t.type === "chat" && t.chat && t.chat.peer) {
       var code = t.chat.peer.code;
@@ -1379,6 +1660,16 @@
         if (!t.closed) t.drawHead();
       }).catch(function () { });
     }
+  }
+
+  function notifySupport(last) {
+    if (!window.Notification || Notification.permission !== "granted") return;
+    var t = S && S.thread;
+    if (t && t.type === "support" && !document.hidden) return;
+    try {
+      var n = new Notification("SyncUp Support", { body: last.body || (last.image ? "Photo" : "New message"), tag: "talk-support", icon: root.ownerDocument.querySelector("link[rel=icon]").href });
+      n.onclick = function () { window.focus(); openChat("support", 0); n.close(); };
+    } catch (e) { /* some browsers only allow notifications from a service worker */ }
   }
 
   // ---- browser notifications: only while this tab isn't showing (or another chat is open)

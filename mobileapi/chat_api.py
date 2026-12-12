@@ -24,7 +24,7 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 
 from . import cloud_api
-from .auth import app_token_required, json_body
+from .auth import app_token_or_talk_web, app_token_required, json_body
 from .chat_views import (mark_user_read, _mark_admin_read, _notify_admin_reply, _notify_agents_new_message, _touch_presence,
                          chat_people, chat_people_payload, clear_chat)
 from .models import AppAccount, AppChatMessage, AppConfig, AppDevice
@@ -153,7 +153,7 @@ def _push_text(text, picture):
 
 # --------------------------------------------------------------------------- the person's own chat
 @require_http_methods(["GET"])
-@app_token_required
+@app_token_or_talk_web
 def thread(request):
     refused = _gate(request, agent=False)
     if refused:
@@ -174,7 +174,7 @@ def thread(request):
 
 @csrf_exempt
 @require_http_methods(["POST"])
-@app_token_required
+@app_token_or_talk_web
 def send(request):
     refused = _gate(request, agent=False)
     if refused:
@@ -192,7 +192,7 @@ def send(request):
 
 @csrf_exempt
 @require_http_methods(["POST"])
-@app_token_required
+@app_token_or_talk_web
 def typing(request):
     refused = _gate(request, agent=False)
     if refused:
@@ -205,7 +205,7 @@ def typing(request):
 
 @csrf_exempt
 @require_http_methods(["POST"])
-@app_token_required
+@app_token_or_talk_web
 def image(request):
     refused = _gate(request, agent=False)
     return refused or sign_image(request.account.id)
@@ -234,7 +234,7 @@ def _change(msg, body):
 
 @csrf_exempt
 @require_http_methods(["POST"])
-@app_token_required
+@app_token_or_talk_web
 def message_change(request, message_id, action):
     """The person's own message: POST chat/messages/<id>/edit {body} or /delete (user, 3 Dec 2026)."""
     refused = _gate(request, agent=False)

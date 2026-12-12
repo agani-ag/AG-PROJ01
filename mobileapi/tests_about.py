@@ -70,3 +70,31 @@ class TvTests(TestCase):
         d.account = account
         d.save()
         self.assertTrue(self.client.get("/app/v1/sync", **auth).json()["user"]["has_tv"])
+
+
+class NameChangeTests(TestCase):
+    """Settings → Account → Name (user, 12 Dec 2026): the person changes their own name, no password needed."""
+
+    def setUp(self):
+        self.account = AppAccount.objects.create(name="Asha", email="asha@example.org")
+        self.auth = {"HTTP_AUTHORIZATION": f"Bearer {AppAuthToken.issue(self.account).key}"}
+
+    def post(self, body):
+        return self.client.post("/app/v1/account/profile", json.dumps(body), content_type="application/json", **self.auth)
+
+    def test_change_name(self):
+        r = self.post({"name": "  Asha   Rani "})
+        self.assertEqual((r.status_code, r.json()["user"]["name"]), (200, "Asha Rani"))
+        self.account.refresh_from_db()
+        self.assertEqual(self.account.name, "Asha Rani")
+
+    def test_blank_or_too_long_is_refused(self):
+        self.assertEqual(self.post({"name": "   "}).status_code, 400)
+        self.assertEqual(self.post({"name": "x" * 101}).status_code, 400)
+        self.account.refresh_from_db()
+        self.assertEqual(self.account.name, "Asha")
+
+    def test_other_fields_untouched(self):
+        self.assertEqual(self.post({"name": "Asha R"}).status_code, 200)
+        self.account.refresh_from_db()
+        self.assertEqual((self.account.name, self.account.email), ("Asha R", "asha@example.org"))

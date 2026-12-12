@@ -44,3 +44,30 @@ def app_token_required(view):
         return view(request, *args, **kwargs)
 
     return wrapper
+
+def app_token_or_talk_web(view):
+    """[app_token_required], or a browser linked to Talk (talk_web.py, X-Talk-Web) whose Talk ID is an account's: it
+    acts as that account, but ONLY on the views wearing this (the chat with admin = "SyncUp Support" in Talk on the
+    web; user, 12 Dec 2026). Every other account view still needs the sign-in token."""
+    token_view = app_token_required(view)
+
+    @wraps(view)
+    def wrapper(request, *args, **kwargs):
+        web = request.headers.get("X-Talk-Web")
+        if _extract_bearer(request) or not web:
+            return token_view(request, *args, **kwargs)
+        from . import talk_web
+        link = talk_web.active_link(web)
+        if link is None:
+            return JsonResponse({"success": False, "error": "This browser was logged out of Talk.", "web_logged_out": True},
+                                status=401)
+        account = link.user.account if link.user.account_id else None
+        if account is None or not account.is_active:
+            return JsonResponse({"success": False, "error": "Sign in on your phone to use this."}, status=403)
+        talk_web.touch(link)
+        request.account = account
+        request.auth_token = None
+        request.talk_web = link
+        return view(request, *args, **kwargs)
+
+    return wrapper
