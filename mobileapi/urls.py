@@ -94,6 +94,15 @@ urlpatterns = [
     path("pesu/block", pesu.block, name="app_pesu_block"),
     path("pesu/unblock", pesu.unblock, name="app_pesu_unblock"),
     path("pesu/blocked", pesu.blocked, name="app_pesu_blocked"),
+    # Battery sharing (talk_battery.py): this phone's level now.
+    path("pesu/battery", pesu.battery, name="app_pesu_battery"),
+    # Talk on the web (talk_web.py): Talk → Linked devices on the phone.
+    path("pesu/web/find", pesu.web_find, name="app_pesu_web_find"),
+    path("pesu/web/links", pesu.web_links, name="app_pesu_web_links"),
+    path("pesu/web/logout", pesu.web_logout, name="app_pesu_web_logout_all"),
+    path("pesu/web/settings", pesu.web_settings, name="app_pesu_web_settings"),
+    path("pesu/web/<int:link_id>/answer", pesu.web_answer, name="app_pesu_web_answer"),
+    path("pesu/web/<int:link_id>/logout", pesu.web_logout, name="app_pesu_web_logout"),
     path("live/ticket", live.ticket, name="app_live_ticket"),  # SyncUp Live relay (live.py)
     # Talk → Groups: each People group's chat (talk_groups.py).
     path("pesu/groups", talk_groups.groups, name="app_pesu_groups"),

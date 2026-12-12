@@ -1564,6 +1564,16 @@ class PesuUser(models.Model):
     last_seen = models.DateTimeField(default=timezone.now, db_index=True)
     banned_at = models.DateTimeField(null=True, blank=True)
     ban_reason = models.CharField(max_length=200, blank=True, default="")
+    # Battery sharing (user, 12 Dec 2026 — talk_battery.py): off ("") until they turn it on; "people" = their People
+    # connections, "chats" = anyone with a Talk chat with them. Only the level and charging are kept.
+    battery_share = models.CharField(max_length=8, blank=True, default="")
+    battery_level = models.PositiveSmallIntegerField(null=True, blank=True)
+    battery_charging = models.BooleanField(default=False)
+    battery_at = models.DateTimeField(null=True, blank=True)
+    # The last "send your battery now" push (someone opened their chat) — at most one every 10 minutes.
+    battery_ping_at = models.DateTimeField(null=True, blank=True)
+    # Talk on the web (talk_web.py): a linked browser logs out after this many days without use; 0 = never by itself.
+    web_stay_days = models.PositiveSmallIntegerField(default=30)
 
     def __str__(self):
         return self.shown_code
@@ -1575,6 +1585,29 @@ class PesuUser(models.Model):
     @staticmethod
     def hash_key(key):
         return hashlib.sha256(key.encode()).hexdigest()
+
+
+class TalkWebLink(models.Model):
+    """Talk on a computer (user, 12 Dec 2026 — talk_web.py): a browser at /talk shows a QR and a code (both the same
+    one-time [code], 2 minutes); the person's phone scans or types it in Talk → Linked devices and must Approve. Then
+    the browser's own secret (only its hash is kept) is a Talk sign-in for [user] until logged out, or until it isn't
+    used for the user's web_stay_days."""
+    STATES = [("waiting", "Waiting for a phone"), ("asked", "Asked on a phone"), ("linked", "Linked"),
+              ("denied", "Denied"), ("gone", "Logged out")]
+    token_hash = models.CharField(max_length=64, unique=True)
+    code = models.CharField(max_length=8, db_index=True)
+    code_expires_at = models.DateTimeField()
+    state = models.CharField(max_length=8, choices=STATES, default="waiting")
+    user = models.ForeignKey("PesuUser", null=True, blank=True, on_delete=models.CASCADE, related_name="web_links")
+    browser = models.CharField(max_length=60, blank=True, default="")
+    created_at = models.DateTimeField(default=timezone.now)
+    asked_at = models.DateTimeField(null=True, blank=True)
+    linked_at = models.DateTimeField(null=True, blank=True)
+    last_used_at = models.DateTimeField(null=True, blank=True)
+    ended_at = models.DateTimeField(null=True, blank=True)
+
+    def __str__(self):
+        return f"{self.browser or 'Browser'} ({self.state})"
 
 
 class PesuChat(models.Model):

@@ -1,0 +1,19 @@
+{% load static ui %}<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <meta name="referrer" content="no-referrer">
+  <title>SyncUp Talk</title>
+  <link rel="icon" href="{% static_v 'talk/talk-icon.svg' %}" type="image/svg+xml">
+  <link rel="stylesheet" href="{% static_v 'talk/talk.css' %}">
+</head>
+<body>
+  {# Talk on the web (mobileapi/talk_web.py): everything is drawn by talk.js — linking (QR + code, Approve on the phone), then Talk. #}
+  <div id="talk" data-on="{{ talk_on|yesno:'1,0' }}" data-api="/app/v1/" data-web="/talk/api/">
+    <noscript><p class="noscript">SyncUp Talk needs JavaScript switched on.</p></noscript>
+  </div>
+  <script src="{% static_v 'talk/talk.js' %}"></script>
+</body>
+</html>

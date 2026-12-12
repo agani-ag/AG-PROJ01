@@ -20,6 +20,7 @@ from django.conf import settings
 from django.conf.urls.static import static
 
 from mobileapi import pesu as mobile_pesu
+from mobileapi import talk_web
 from mobileapi import views as mobile_views
 
 urlpatterns = [
@@ -36,6 +37,12 @@ urlpatterns = [
     # Pesu's rules, and the child-safety (CSAE) standards Play asks for — public pages.
     path('pesu/terms/', mobile_pesu.terms, name='pesu_terms'),
     path('child-safety/', mobile_pesu.child_safety, name='child_safety'),
+    # Talk on the web (talk_web.py): the page, and its linking calls (the Talk API itself is under app/v1/pesu/).
+    path('talk', talk_web.page, name='talk_web'),
+    path('talk/', talk_web.page),
+    path('talk/api/pair', talk_web.pair, name='talk_web_pair'),
+    path('talk/api/state', talk_web.state, name='talk_web_state'),
+    path('talk/api/logout', talk_web.logout, name='talk_web_logout'),
     # QR codes / shared links (app qr/Qr.kt): a page any camera opens, with "Open in SyncUp".
     path('go/<str:kind>/<str:code>/', mobile_views.go_page, name='go_page'),
     # Android App Links: proves the SyncUp app may open those /go/ links itself (scanned with the phone's camera).

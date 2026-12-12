@@ -43,7 +43,7 @@ from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 
-from . import cloud_api, fcm, live, talk_extras
+from . import cloud_api, fcm, live, talk_battery, talk_extras
 from .auth import _extract_bearer, json_body
 from .identity import normalize_email, normalize_phone
 from .models import (AppAccount, AppAuthToken, AppConfig, AppDevice, PesuBlock, PesuChat, PesuMessage,
@@ -157,7 +157,18 @@ def ensure_for_account(account):
 
 
 def _resolve(request):
-    """(user or None, account or None, refusal). Signed in with an anonymous key too → that ID joins the account."""
+    """(user or None, account or None, refusal). Signed in with an anonymous key too → that ID joins the account.
+    A linked browser (Talk on the web, talk_web.py) sends X-Talk-Web instead: it is that person's Talk, nothing more
+    (request.talk_web is set; pesu_api(web=False) views refuse it)."""
+    web = request.META.get("HTTP_X_TALK_WEB", "")
+    if web:
+        from . import talk_web
+        link = talk_web.active_link(web)
+        if link is None:
+            return None, None, _no("This browser isn't linked to Talk any more.", 401, web_logged_out=True)
+        request.talk_web = link
+        talk_web.touch(link)
+        return link.user, link.user.account, None
     account, refused = _account_from_bearer(request)
     if refused:
         return None, None, refused
@@ -180,10 +191,11 @@ def take_up_if_agreed(user, account):
         PesuUser.objects.filter(pk=user.pk, adult_at__isnull=True).update(adult_at=user.adult_at)
 
 
-def pesu_api(need_user=True, allow_banned=False, need_agreed=True):
+def pesu_api(need_user=True, allow_banned=False, need_agreed=True, web=True):
     """Pesu's gate: the switch, who's asking (request.pesu, request.pesu_account), bans, last seen. Signed in, the
     account's date of birth must say 18+ (else its ID is disabled), and the rules agreed — except [need_agreed] False
-    (the list: a request reaches them before they've opened Talk)."""
+    (the list: a request reaches them before they've opened Talk). [web] False: only the phone may do it (a linked
+    browser — Talk on the web — is refused)."""
 
     def deco(view):
         @wraps(view)
@@ -193,6 +205,8 @@ def pesu_api(need_user=True, allow_banned=False, need_agreed=True):
             user, account, refused = _resolve(request)
             if refused:
                 return refused
+            if not web and getattr(request, "talk_web", None) is not None:
+                return _no("Do this in SyncUp on your phone.", 403, phone_only=True)
             if need_user and user is None:
                 return _no("Set up Talk first.", 404, setup=True)
             if user is not None and user.banned_at and not allow_banned:
@@ -220,6 +234,8 @@ def me_dict(user, account=None):
         "findable": user.findable, "account": user.account_id is not None, "banned": user.banned_at is not None,
         # Made with the account but the rules not agreed yet; and whether it's switched on (18+ by date of birth).
         "agreed": user.adult_at is not None, "active": reachable(user),
+        # Battery sharing (talk_battery): "" off, "people", "chats".
+        "battery_share": user.battery_share,
     }
 
 
@@ -410,7 +426,8 @@ def media(request):
 @require_http_methods(["GET", "POST"])
 @pesu_api(need_user=False, allow_banned=True)
 def me(request):
-    """GET: this phone's Pesu ID (null = not set up). POST {name?, requests_first?, findable?}: change it."""
+    """GET: this phone's Pesu ID (null = not set up). POST {name?, requests_first?, findable?, battery_share?}: change
+    it (battery_share: "" off, "people", "chats" — talk_battery)."""
     user = request.pesu
     if request.method == "POST":
         if user is None:
@@ -428,12 +445,14 @@ def me(request):
                 fields.append(f)
         if fields:
             user.save(update_fields=fields)
+        if "battery_share" in body:
+            talk_battery.set_share(user, str(body.get("battery_share") or ""))
     return JsonResponse({"me": me_dict(user) if user else None, "can_find": request.pesu_account is not None})
 
 
 @csrf_exempt
 @require_http_methods(["POST"])
-@pesu_api(need_user=False, allow_banned=True)
+@pesu_api(need_user=False, allow_banned=True, web=False)
 def start(request):
     """Make this phone's Pesu ID: {terms: true, date_of_birth?, name?, device_id, device_secret}. 18+ only (the
     account's date of birth when signed in; else the one sent, which isn't kept). Signed in → the account's ID
@@ -556,7 +575,7 @@ def bring_into_account(anon, account):
 
 @csrf_exempt
 @require_http_methods(["POST"])
-@pesu_api(allow_banned=True)
+@pesu_api(allow_banned=True, web=False)
 def delete_me(request):
     """Delete this Pesu ID with every chat it is in and their photos, videos and voice notes. Reports keep their
     snapshot (evidence); a ban stays with the phone."""
@@ -775,8 +794,23 @@ def chat_thread(request, chat_id):
                 live.publish(f"pesu:{peer.code}", {"kind": "pesu", "chat": chat.id, "what": "seen", "upto": top},
                              timeout=live.FAST)
     ctx = talk_extras.context(PesuMessage, rows, chat=chat)
-    return JsonResponse({"chat": chat_dict(chat, me_), "messages": [message_dict(m, me_, ctx) for m in rows],
-                         "has_more": more})
+    out = chat_dict(chat, me_)
+    # Their battery (talk_battery: shown in the chat's header and their info page) — and, opening the chat, a fresh
+    # one asked of their phone when it's getting old.
+    peer = chat.peer(me_)
+    out["peer_battery"] = talk_battery.for_view(me_, peer)
+    if before is None and after is None and from_id is None:
+        talk_battery.chat_opened(me_, peer)
+    return JsonResponse({"chat": out, "messages": [message_dict(m, me_, ctx) for m in rows], "has_more": more})
+
+
+@csrf_exempt
+@require_http_methods(["POST"])
+@pesu_api(web=False)
+def battery(request):
+    """POST {level, charging}: this phone's battery now — kept only while battery sharing is on (talk_battery)."""
+    answer, status = talk_battery.report(request.pesu, json_body(request) or {})
+    return JsonResponse(answer, status=status)
 
 
 FROM_BEFORE = 20       # a jump shows this many older messages above the one it goes to
@@ -1099,3 +1133,50 @@ def terms(request):
 def child_safety(request):
     """SyncUp's child sexual abuse and exploitation (CSAE) standards — the URL Play asks for."""
     return render(request, "mobileapi/pesu_page.html", {**_page_context(), "page": "child"})
+
+
+# --------------------------------------------------------------------------- Talk on the web: the phone's side
+# (talk_web.py) Talk → Linked devices: link a browser by its code (scanned or typed) and Approve; the list, Log out,
+# and how long a browser stays linked. Only the phone — never a linked browser — can do these.
+def _web_answer(pair):
+    answer, status = pair
+    return JsonResponse(answer, status=status)
+
+
+@csrf_exempt
+@require_http_methods(["POST"])
+@pesu_api(web=False)
+def web_find(request):
+    from . import talk_web
+    return _web_answer(talk_web.find(request.pesu, json_body(request) or {}))
+
+
+@csrf_exempt
+@require_http_methods(["POST"])
+@pesu_api(web=False)
+def web_answer(request, link_id):
+    from . import talk_web
+    return _web_answer(talk_web.answer(request.pesu, link_id, json_body(request) or {}))
+
+
+@require_http_methods(["GET"])
+@pesu_api(web=False)
+def web_links(request):
+    from . import talk_web
+    return _web_answer(talk_web.links(request.pesu))
+
+
+@csrf_exempt
+@require_http_methods(["POST"])
+@pesu_api(web=False)
+def web_logout(request, link_id=None):
+    from . import talk_web
+    return _web_answer(talk_web.log_out(request.pesu, link_id))
+
+
+@csrf_exempt
+@require_http_methods(["POST"])
+@pesu_api(web=False)
+def web_settings(request):
+    from . import talk_web
+    return _web_answer(talk_web.settings_(request.pesu, json_body(request) or {}))

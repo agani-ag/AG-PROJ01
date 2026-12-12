@@ -169,6 +169,8 @@ def ticket(request):
     user, account, refused = pesu._resolve(request)
     if refused:
         return refused
+    if getattr(request, "talk_web", None) is not None:
+        return _web_ticket(user, account)
     device = _device(request)
     cfg = AppConfig.load()
     mine, pub = [], ["room:*"]
@@ -198,6 +200,25 @@ def ticket(request):
     listen.extend(group_rooms)
     listen.append("all")
     return _answer(mine[0], listen, ["room:*"], pub, dev=device.id if device is not None else None)
+
+
+WEB_TTL = 10 * 60  # a linked browser's ticket is short: logged out from the phone, it stops hearing Talk soon
+
+
+def _web_ticket(user, account):
+    """Talk on the web (talk_web.py): only that person's Talk — their pesu:<code> room and their group chats' rooms.
+    Never the account's devices (remote, send to my device) or support."""
+    from . import pesu, talk_groups
+    cfg = AppConfig.load()
+    if not (user.adult_at is not None and pesu.reachable(user) and cfg.pesu_enabled):
+        return JsonResponse({"error": "Who are you?"}, status=401)
+    rooms = [f"pesu:{user.code}"]
+    groups = talk_groups.rooms_for(account) if account is not None else []
+    # Named like the phone's ticket (acct:<id> signed in): a group chat's phones see who's typing from it.
+    sub = f"acct:{account.id}" if account is not None else f"pesu:{user.code}"
+    ticket, claims = make_ticket(sub, rooms + groups, [], ["pesu:*"] + groups, ttl=WEB_TTL)
+    return JsonResponse({"url": settings.LIVE_URL, "ticket": ticket, "exp": claims["exp"], "sub": claims["sub"],
+                         "listen": claims["listen"]})
 
 
 @require_GET
