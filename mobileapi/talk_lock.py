@@ -8,7 +8,7 @@ words (pesu.nudge sends "locked").
 
 Forgot the PIN: resetting it unlocks every locked chat (nothing is deleted).
 
-  POST pesu/lock/pin    {pin, old_pin?}  set (4–6 digits) or change (the old one first)
+  POST pesu/lock/pin    {pin, old_pin?}  set (exactly 4 digits) or change (the old one first)
   POST pesu/lock/check  {pin}            right or wrong; 5 wrong tries, then 10 minutes' wait
   POST pesu/lock/reset                   forget the PIN; every locked chat back in the list
   POST pesu/chats/<id>/lock {locked}     lock / unlock one chat (a PIN must be set to lock)
@@ -25,7 +25,7 @@ from . import pesu
 from .auth import json_body
 from .models import PesuChat, PesuUser
 
-PIN = re.compile(r"^\d{4,6}$")
+PIN = re.compile(r"^\d{4}$")
 TRIES, WAIT = 5, 600
 
 
@@ -54,7 +54,7 @@ def set_pin(request):
     me_, body = request.pesu, json_body(request) or {}
     pin = str(body.get("pin") or "")
     if not PIN.match(pin):
-        return pesu._no("Use 4 to 6 numbers.", 400)
+        return pesu._no("Use 4 numbers.", 400)
     if me_.lock_pin:
         ok, refused = right_pin(me_, body.get("old_pin"))
         if not ok:

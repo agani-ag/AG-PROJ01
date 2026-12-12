@@ -538,18 +538,55 @@
     drawList();
   }
   // The Talk chat PIN (set on the phone: Talk settings, then Locked chats). [then]: what to do once it's right.
+  // The Talk chat PIN: 4 numbers in 4 boxes, like SyncUp's own PIN on the phone. The number is never shown — each
+  // box shows "*". One hidden input under the boxes does the typing (paste and Backspace just work); it checks itself
+  // once the 4th number is in.
+  function pinBoxes(onFull) {
+    var boxes = [0, 1, 2, 3].map(function () { return h("span", { class: "pin-box" }); });
+    var input = h("input", { type: "password", inputmode: "numeric", pattern: "[0-9]*", autocomplete: "off", maxlength: 4,
+      class: "pin-hidden", "aria-label": "4-digit PIN" });
+    var wrap = h("div", { class: "pin-boxes" }, boxes, input);
+    function paint() {
+      var v = input.value, focused = document.activeElement === input;
+      boxes.forEach(function (b, i) {
+        b.textContent = i < v.length ? "*" : "";
+        b.classList.toggle("on", focused && i === Math.min(v.length, 3) && !wrap.classList.contains("bad"));
+      });
+    }
+    input.addEventListener("input", function () {
+      var v = input.value.replace(/\D/g, "").slice(0, 4);
+      if (v !== input.value) input.value = v;
+      wrap.classList.remove("bad");
+      paint();
+      if (v.length === 4) onFull(v);
+    });
+    input.addEventListener("focus", paint);
+    input.addEventListener("blur", paint);
+    wrap.addEventListener("click", function () { input.focus(); });
+    return {
+      el: wrap,
+      focus: function () { setTimeout(function () { input.focus(); paint(); }, 50); },
+      wrong: function () { input.value = ""; wrap.classList.add("bad"); paint(); input.focus(); },
+      value: function () { return input.value; },
+    };
+  }
   function askPin(then) {
     if (S.lockOpen) return then();
-    var input = h("input", { type: "password", inputmode: "numeric", autocomplete: "off", maxlength: 6, placeholder: "PIN", class: "pin-in" });
-    var go = function (close) {
-      var pin = input.value.trim();
-      if (!/^\d{4,6}$/.test(pin)) return toast("Type your 4 to 6 number PIN.");
-      call("POST", "pesu/lock/check", { pin: pin }).then(function () { close(); S.lockOpen = true; then(); })
-        .catch(function (e) { input.value = ""; toast(e.message); });
+    var busy = false, closer = null, err = h("div", { class: "pin-err" });
+    var check = function (pin) {
+      if (busy) return;
+      busy = true;
+      call("POST", "pesu/lock/check", { pin: pin }).then(function () { busy = false; closer(); S.lockOpen = true; then(); })
+        .catch(function (e) { busy = false; err.textContent = e.message; pin4.wrong(); });
     };
-    var closer = dialog("Locked chats", "Type your Talk chat PIN. Forgot it? Reset it on your phone: Talk settings, then Locked chats.", [input], "Open", go);
-    input.addEventListener("keydown", function (ev) { if (ev.key === "Enter") { ev.preventDefault(); go(closer); } });
-    setTimeout(function () { input.focus(); }, 50);
+    var pin4 = pinBoxes(function (v) { err.textContent = ""; check(v); });
+    closer = dialog("Locked chats", "Enter your 4-digit Talk chat PIN. Forgot it? Reset it on your phone: Talk settings, then Locked chats.",
+      h("div", null, pin4.el, err), "Open", function () {
+        var v = pin4.value();
+        if (v.length !== 4) { err.textContent = "Enter all 4 numbers."; return pin4.focus(); }
+        check(v);
+      });
+    pin4.focus();
   }
   function openLocked() { askPin(function () { S.lockView = true; drawList(); }); }
 
@@ -811,8 +848,6 @@
         peer ? avatar(label(peer), peer.code, true, this.online) : avatar(this.title(), "g" + this.id, true),
         h("div", { style: "min-width:0" }, h("div", { class: "n", text: this.title() }), sub.text ? h("div", { class: "s" + (sub.hi ? " hi" : ""), text: sub.text }) : null)),
       this.loaded ? iconBtn("search", "Search this chat", function () { self.openFind(); }) : null,
-      // Their battery (user, 12 Dec 2026): a drawn battery + "76%", between Search and More — no emoji, no words.
-      this.loaded && peer ? batteryBadge(batteryShown(this.chat && this.chat.peer_battery), function () { self.info(); }) : null,
       this.loaded ? iconBtn("more", "More", function (ev) { self.chatMenu(ev); }) : null);
   };
 
@@ -1236,8 +1271,10 @@
       ]);
       return;
     }
-    var c = this.chat || {};
+    var c = this.chat || {}, b = batteryShown(c.peer_battery);
     menu(ev.currentTarget, [
+      // Their battery, first in ⋮ (user, 12 Dec 2026 — moved out of the bar).
+      b ? ["Battery " + b.level + "%" + (b.charging ? " · Charging" : ""), function () { self.info(); }, false, null, batteryGlyph(b.level, b.charging, 22)] : null,
       ["Contact info", function () { self.info(); }, false, "info"],
       ["Search", function () { self.openFind(); }, false, "search"],
       [c.locked ? "Unlock chat" : "Lock chat", function () { self.setLocked(!c.locked); }, false, c.locked ? "lockOpen" : "lock"],
@@ -1563,11 +1600,6 @@
     if (charging) el("path", { d: "M14.2 1.6 8.6 7.7h3.6l-1.4 4.7 5.6-6.2h-3.6z", fill: "currentColor", stroke: "var(--panel)", "stroke-width": 1.1, "stroke-linejoin": "round" });
     return s;
   }
-  function batteryBadge(b, onclick) {
-    if (!b) return null;
-    var words = "Battery " + b.level + " percent" + (b.charging ? ", charging" : "");
-    return h("button", { class: "batt", title: words, "aria-label": words, onclick: onclick }, batteryGlyph(b.level, b.charging, 24), h("span", { text: b.level + "%" }));
-  }
 
   // ================================================================================================ menus, dialogs
   var openMenu = null, openAnchor = null;
@@ -1585,7 +1617,7 @@
     })));
     (items || []).filter(Boolean).forEach(function (it) {
       m.appendChild(h("button", { class: it[2] ? "danger" : "", onclick: function () { closeMenu(); it[1](); } },
-        it[3] ? svg(ICON[it[3]]) : h("span", { class: "no-ic" }), it[0]));
+        it[4] || (it[3] ? svg(ICON[it[3]]) : h("span", { class: "no-ic" })), it[0]));
     });
     document.body.appendChild(m);
     var r = anchor && anchor.getBoundingClientRect ? anchor.getBoundingClientRect() : { left: x, bottom: y, right: x, top: y };

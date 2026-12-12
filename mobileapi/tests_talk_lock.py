@@ -25,6 +25,9 @@ class LockTests(PesuCase):
         r = self.lock(self.hb)
         self.assertEqual((r.status_code, r.json().get("no_pin")), (400, True))
         self.assertEqual(self.call("post", "pesu/lock/pin", {"pin": "12a4"}, self.hb).status_code, 400)
+        # Always exactly 4 numbers, like SyncUp's own PIN.
+        self.assertEqual(self.call("post", "pesu/lock/pin", {"pin": "123"}, self.hb).status_code, 400)
+        self.assertEqual(self.call("post", "pesu/lock/pin", {"pin": "12345"}, self.hb).status_code, 400)
         r = self.call("post", "pesu/lock/pin", {"pin": "2468"}, self.hb)
         self.assertEqual((r.status_code, r.json()["me"]["lock_pin"]), (200, True))
         self.assertEqual(self.lock(self.hb).status_code, 200)
