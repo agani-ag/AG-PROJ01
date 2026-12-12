@@ -995,7 +995,7 @@
       h("span", { style: "flex:1" }), h("button", { class: "btn ghost", text: "Cancel", onclick: function () { self.stopRecording(false); } }));
     this.emoji = emojiPicker(this.box, function () { self.grow(); self.typed(); });
     var line = h("div", { class: "line" },
-      this.emoji.button, iconBtn("clip", "Attach", function (ev) { self.attachMenu(ev); }), this.box, this.recBar, this.fileIn, this.sendBtn);
+      iconBtn("clip", "Attach", function (ev) { self.attachMenu(ev); }), this.box, this.recBar, this.fileIn, this.emoji.button, this.sendBtn);
     var wrap = h("div", { class: "compose" }, this.replying, this.uploadBar, this.emoji.panel, line);
     // Drop files onto the chat to send them.
     this.msgs.addEventListener("dragover", function (ev) { ev.preventDefault(); });
@@ -1273,7 +1273,7 @@
         var keep = self.recorder && self.recorder.keep;
         self.recorder = null;
         clearInterval(self.recTick);
-        self.recBar.classList.add("hidden"); self.box.classList.remove("hidden");
+        self.recBar.classList.add("hidden"); self.box.classList.remove("hidden"); self.emoji.button.classList.remove("hidden");
         self.sendBtn.classList.remove("rec"); self.grow();
         self.say("stop");
         if (!keep || Date.now() - started < 700) return;
@@ -1282,7 +1282,7 @@
         self.sendFile(new File(parts, "voice." + ext, { type: mime.split(";")[0] }), "voice");
       };
       rec.start();
-      self.box.classList.add("hidden"); self.recBar.classList.remove("hidden");
+      self.emoji.close(); self.emoji.button.classList.add("hidden"); self.box.classList.add("hidden"); self.recBar.classList.remove("hidden");
       self.sendBtn.classList.add("rec"); self.sendBtn.replaceChildren(svg(ICON.send)); self.sendBtn.title = "Send the voice note";
       var rt = self.recBar.querySelector(".rt");
       self.recTick = setInterval(function () {
@@ -1655,7 +1655,7 @@
     this.attachBtn.classList.add("hidden");
     var send = h("button", { class: "send", title: "Send", "aria-label": "Send", onclick: function () { self.sendText(); } }, svg(ICON.send));
     this.emoji = emojiPicker(this.box, function () { var b = self.box; b.style.height = "auto"; b.style.height = Math.min(160, b.scrollHeight) + "px"; self.typed(); });
-    return h("div", { class: "compose" }, this.uploadBar, this.emoji.panel, h("div", { class: "line" }, this.attachBtn, this.emoji.button, this.box, this.fileIn, send));
+    return h("div", { class: "compose" }, this.uploadBar, this.emoji.panel, h("div", { class: "line" }, this.attachBtn, this.box, this.fileIn, this.emoji.button, send));
   };
   ST.typed = function () {
     var now = Date.now();
