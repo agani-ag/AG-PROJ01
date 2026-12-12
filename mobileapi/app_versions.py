@@ -27,6 +27,9 @@ RELEASES = [
                  # new covers / MP3s reach phones; lyrics from the song file; Replace in Cloud
     ("14", 19),  # Talk: reply, reactions, forward, search, link cards, GIFs (sent as MP4; Giphy / Tenor / Gifer),
                  # location, words with any attachment, delete for me ("Deleted by …"); SyncUp Support row
+                 # (rejected by Play 2026-12-12; its contents went out in 15)
+    ("15", 20),  # Talk: locked chats (PIN / fingerprint), Talk Web, notification Reply, Share → Talk, albums + swipe
+                 # gallery, Clear chat, emoji panel; Cloud: Photos / Videos / Documents views, Send to Talk, 📎 Cloud
 ]
 
 
