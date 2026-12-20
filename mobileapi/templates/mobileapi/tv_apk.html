@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}TV app{% endblock %}
+
+{% block content %}
+<div class="page-head">
+    <div class="titles">
+        <h1>TV app</h1>
+        <p class="page-sub">SyncUp for TVs without the Play Store. The TV opens <a href="{{ public_url }}" target="_blank" rel="noopener"><code>{{ public_url }}</code></a> in its browser (or the Downloader app) and installs the APK you upload here. Only one APK is kept: each upload replaces the one before.</p>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-head">{% icon "tv" %}<h2>On the TV page now</h2></div>
+    <div class="card-body">
+        {% if now %}
+        <dl class="kv">
+            <dt class="muted">Version</dt><dd><b>SyncUp {{ now.version_name }}</b> <span class="muted">(code {{ now.version_code }})</span></dd>
+            <dt class="muted">Size</dt><dd>{{ now.size|filesizeformat }}</dd>
+            <dt class="muted">Downloads</dt><dd>{{ now.downloads }}</dd>
+            <dt class="muted">Uploaded</dt><dd>{{ now.uploaded_at }}</dd>
+            <dt class="muted">Signing key</dt><dd>{% if now.play %}<span class="badge badge-success"><span class="dot"></span>Google Play key</span>{% elif now.play is False %}<span class="badge badge-warning">Not the Google Play key</span>{% endif %}
+                <div class="muted" style="font-size:12px;word-break:break-all">{{ now.cert }}</div></dd>
+            <dt class="muted">Direct file</dt><dd><code>{{ public_url }}/SyncUp.apk</code></dd>
+            {% if now.note %}<dt class="muted">Note</dt><dd>{{ now.note }}</dd>{% endif %}
+        </dl>
+        {% if now.missing %}<p class="text-danger" style="margin:12px 0 0">The file is missing on the server, so the TV page shows "coming soon". Upload it again.</p>{% endif %}
+        <form method="POST" action="{% url 'mobile_tv_apk_delete' now.id %}" style="margin-top:14px" data-confirm="Remove SyncUp {{ now.version_name }} from the TV page?" data-confirm-text="The file is deleted from the server. The TV page shows “coming soon” until you upload another." data-confirm-button="Remove" data-danger>{% csrf_token %}
+            <button class="btn btn-sm text-danger" type="submit">{% icon "trash" %}Remove</button>
+        </form>
+        {% else %}
+        <div class="empty">{% icon "tv" %}<b>Nothing to download yet</b><span class="muted">The TV page says SyncUp for TV is coming soon until you upload an APK.</span></div>
+        {% endif %}
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-head">{% icon "upload" %}<h2>Upload a release</h2></div>
+    <form class="card-body form" method="POST" action="{% url 'mobile_tv_apk_upload' %}" enctype="multipart/form-data" id="tv-upload">{% csrf_token %}
+        <div class="field">
+            <label class="label" for="tv-apk">APK file</label>
+            <input type="file" id="tv-apk" name="apk" class="input" accept=".apk,application/vnd.android.package-archive" required>
+            <span class="help">Use the <b>signed universal APK</b> from Play Console: Test and release → App bundle explorer → the release → Downloads → Signed, universal APK. It carries Google Play's signature, so TVs can update to every later upload. Each file is checked before it goes live: SyncUp, not a test build, a whole APK, same signing key as before.</span>
+        </div>
+        <div class="field">
+            <label class="label" for="tv-note">Note <span class="opt">optional, only shown here</span></label>
+            <input type="text" id="tv-note" name="note" class="input" maxlength="200" placeholder="Release 15">
+        </div>
+        <label class="row gap-sm" style="font-size:13px"><input type="checkbox" name="older" value="yes"> It's an older version on purpose</label>
+        <label class="row gap-sm" style="font-size:13px"><input type="checkbox" name="other_key" value="yes"> It's signed with a different key on purpose (TVs that have SyncUp would have to uninstall it first)</label>
+        <div><button type="submit" class="btn btn-primary" id="tv-send">{% icon "upload" %}<span>Upload and replace</span></button></div>
+    </form>
+</div>
+
+<script>
+// A 30 MB upload takes a while: say so, and don't let it be sent twice.
+document.getElementById("tv-upload").addEventListener("submit", function () {
+    var b = document.getElementById("tv-send");
+    b.disabled = true;
+    b.querySelector("span").textContent = "Uploading and checking…";
+});
+</script>
+{% endblock %}

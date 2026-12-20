@@ -11,6 +11,7 @@ from . import push_ai
 from . import pesu_admin
 from . import live
 from . import channels_admin as channels
+from . import tv_apk
 
 urlpatterns = [
     path("", v.dashboard, name="mobile_dashboard"),
@@ -96,6 +97,9 @@ urlpatterns = [
     path("telegram/chats/<int:chat_pk>/forget", v.telegram_chat_forget, name="mobile_telegram_chat_forget"),
 
     # Radio (live channel registry + AudioSync ingest key)
+    path("tv-app", tv_apk.page, name="mobile_tv_apk"),
+    path("tv-app/upload", tv_apk.upload, name="mobile_tv_apk_upload"),
+    path("tv-app/<int:apk_id>/delete", tv_apk.delete, name="mobile_tv_apk_delete"),
     path("channels", channels.page, name="mobile_channels"),
     path("channels/rows", channels.rows, name="mobile_channels_rows"),
     path("channels/mark", channels.mark, name="mobile_channels_mark"),

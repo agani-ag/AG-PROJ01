@@ -21,6 +21,7 @@ from django.conf.urls.static import static
 
 from mobileapi import pesu as mobile_pesu
 from mobileapi import talk_web
+from mobileapi import tv_apk
 from mobileapi import views as mobile_views
 
 urlpatterns = [
@@ -43,6 +44,11 @@ urlpatterns = [
     path('talk/api/pair', talk_web.pair, name='talk_web_pair'),
     path('talk/api/state', talk_web.state, name='talk_web_state'),
     path('talk/api/logout', talk_web.logout, name='talk_web_logout'),
+    # SyncUp for TVs without the Play Store (tv_apk.py): the page, the file, and its version.
+    path('tv', tv_apk.install_page, name='tv_install'),
+    path('tv/', tv_apk.install_page),
+    path('tv/SyncUp.apk', tv_apk.download, name='tv_download'),
+    path('tv/latest.json', tv_apk.latest, name='tv_latest'),
     # QR codes / shared links (app qr/Qr.kt): a page any camera opens, with "Open in SyncUp".
     path('go/<str:kind>/<str:code>/', mobile_views.go_page, name='go_page'),
     # Android App Links: proves the SyncUp app may open those /go/ links itself (scanned with the phone's camera).

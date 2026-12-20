@@ -1,0 +1,62 @@
+{% load static %}<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="only dark">
+    <meta name="theme-color" content="#000000">
+    <title>SyncUp for TV</title>
+    <style>
+        /* Made for a TV's browser: big type, one big button that already has focus (OK on the remote downloads). */
+        :root { color-scheme: only dark; --bg: #000; --surface: #0d0f14; --border: #232a36; --text: #e8edf5; --muted: #94a3b8; --accent: #5b8cff; }
+        * { box-sizing: border-box; }
+        body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 4vh 4vw; background: var(--bg); color: var(--text);
+               font-family: Roboto, "Segoe UI", system-ui, -apple-system, sans-serif; }
+        main { width: 100%; max-width: 880px; background: var(--surface); border: 1px solid var(--border); border-radius: 28px; padding: 44px 48px; }
+        .top { display: flex; align-items: center; gap: 22px; }
+        .top img { width: 84px; height: 84px; flex: 0 0 auto; }
+        h1 { margin: 0; font-size: 2.4rem; font-weight: 600; }
+        .ver { color: var(--muted); font-size: 1.15rem; margin-top: 4px; }
+        .btn { display: inline-flex; align-items: center; gap: 14px; margin: 34px 0 10px; padding: 20px 42px; border-radius: 999px; font-size: 1.5rem;
+               font-weight: 600; text-decoration: none; background: var(--accent); color: #0b1020; outline: none; border: 4px solid transparent; }
+        .btn:focus, .btn:hover { border-color: #fff; transform: scale(1.04); }
+        .btn svg { width: 32px; height: 32px; fill: currentColor; }
+        ol { margin: 26px 0 0; padding-left: 1.4em; font-size: 1.2rem; line-height: 1.7; color: var(--text); }
+        ol li::marker { color: var(--accent); font-weight: 600; }
+        .muted { color: var(--muted); }
+        code { font: 600 1.2rem/1.2 ui-monospace, "Roboto Mono", Consolas, monospace; color: #fff; background: #151922; padding: 3px 10px; border-radius: 8px; }
+        .foot { margin-top: 30px; padding-top: 18px; border-top: 1px solid var(--border); font-size: 1rem; color: var(--muted); }
+        .foot a { color: var(--accent); }
+        @media (max-width: 640px) { main { padding: 28px 22px; } h1 { font-size: 1.7rem; } .top img { width: 60px; height: 60px; } .btn { font-size: 1.15rem; padding: 16px 28px; } ol { font-size: 1rem; } }
+    </style>
+</head>
+<body>
+<main>
+    <div class="top">
+        <img src="{% static 'images/app-icon.svg' %}" alt="">
+        <div>
+            <h1>SyncUp for TV</h1>
+            {% if apk %}<div class="ver">Version {{ apk.version_name }} · {{ apk.size|filesizeformat }}</div>{% endif %}
+        </div>
+    </div>
+    {% if apk %}
+    <a class="btn" href="{% url 'tv_download' %}" autofocus>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20h14v-2H5v2zM19 9h-4V3H9v6H5l7 7 7-7z"/></svg>Download SyncUp
+    </a>
+    <ol>
+        <li>Press <b>Download SyncUp</b> and wait for it to finish.</li>
+        <li>Open the downloaded file and choose <b>Install</b>.</li>
+        <li>If the TV asks, allow this browser (or the Downloader app) to <b>install unknown apps</b>, then go back and press Install again.</li>
+        <li>Open <b>SyncUp</b> from the TV's apps.</li>
+    </ol>
+    <p class="muted" style="margin:18px 0 0;font-size:1.05rem">For a new version, come back to <code>{{ short }}</code> and install it the same way — your sign-in and settings stay.</p>
+    {% else %}
+    <p style="font-size:1.3rem;margin:30px 0 0">SyncUp for TV is coming soon to this page. Please check back later.</p>
+    {% endif %}
+    <div class="foot">
+        Downloader app? Type <code>{{ short }}</code>.<br>
+        Your TV has the Play Store, or you're on a phone? <a href="{{ play_url }}" rel="noopener">Get SyncUp on Google Play</a> — it updates by itself.
+    </div>
+</main>
+</body>
+</html>

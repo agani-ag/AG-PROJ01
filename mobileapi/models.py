@@ -1474,6 +1474,27 @@ class DnsService(models.Model):
         return self.name
 
 
+class TvApk(models.Model):
+    """An APK of SyncUp for TVs without the Play Store (tv_apk.py; user, 20 Dec 2026): uploaded in admin → TV app,
+    offered at /tv. The file is in MEDIA_ROOT/tv_apk; one is the current one."""
+    file_name = models.CharField(max_length=120)
+    version_name = models.CharField(max_length=20)
+    version_code = models.PositiveIntegerField()
+    size = models.BigIntegerField(default=0)
+    sha256 = models.CharField(max_length=64, unique=True)
+    cert = models.CharField(max_length=100, help_text="SHA-256 of the signing certificate")
+    note = models.CharField(max_length=200, blank=True)
+    is_current = models.BooleanField(default=False)
+    downloads = models.PositiveIntegerField(default=0)
+    uploaded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-uploaded_at"]
+
+    def __str__(self):
+        return f"SyncUp {self.version_name} ({self.version_code})"
+
+
 class CloudFolder(models.Model):
     """A folder someone made in their own Cloudinary space (app → Tools → Cloudinary). Cloudinary only keeps
     folders that hold files, and this server can't ask it anyway, so empty folders are kept here."""
