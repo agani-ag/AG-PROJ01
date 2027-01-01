@@ -16,6 +16,11 @@
 //
 // The SyncUp server can send too (POST /publish, body {room, data, ts}, header X-Live-Signature = hex HMAC of the
 // body with LIVE_SECRET; older than a minute is refused) — e.g. "the settings changed" to everyone.
+//
+// SyncUp Group over the internet (user, 1 Jan 2027): wss://…/group/<6-letter code>?ticket=…&role=host|guest&key=…
+// Each group is a Durable Object of its own ([GroupRoom]), so songs, voice and videos never slow the chat signals.
+// It passes BINARY frames between the host's phone and its guests and can't read them: the phones agree on their
+// own keys (the 4 digits both show), and everything after that is sealed. See [GroupRoom] for the frames.
 
 const MAX_MESSAGE = 8 * 1024;     // bytes: signals only
 const MAX_PUBLISH = 64 * 1024;    // the server's own signed signals (a chat message itself, to a few rooms)
@@ -80,6 +85,14 @@ export default {
       }
       const hub = env.HUB.get(env.HUB.idFromName("hub"));
       return hub.fetch(new Request("https://hub/publish", { method: "POST", body }));
+    }
+    const group = url.pathname.match(/^\/group\/([A-Z0-9]{6})$/);
+    if (group) {
+      // Any SyncUp install's ticket (they may all join "room:*"): who gets in is the host's Accept.
+      const claims = await verifyTicket(url.searchParams.get("ticket"), env.LIVE_SECRET);
+      if (!claims || !allowed(claims.join, "room:group-" + group[1])) return new Response("Bad or old ticket", { status: 401 });
+      const room = env.GROUPS.get(env.GROUPS.idFromName(group[1]));
+      return room.fetch(request);
     }
     if (url.pathname !== "/live") return new Response("Not found", { status: 404 });
     if (request.headers.get("Upgrade") !== "websocket") return new Response("Expected a WebSocket", { status: 426 });
@@ -202,4 +215,161 @@ export class Hub {
   }
 
   async webSocketError() {}
+}
+
+// ------------------------------------------------------------------------------------------ SyncUp Group, far away
+const GROUP_PHONES = 8;                       // the host's included (the app's limit)
+const GROUP_FRAME = 200 * 1024;               // bytes in one frame (the app sends 64 KB pieces)
+const GROUP_BURST = 32 * 1024 * 1024;         // bytes one phone may send at once…
+const GROUP_REFILL = 8 * 1024 * 1024;         // …and per second after that (the app keeps itself to 3 MB a second)
+const GROUP_HOST_AWAY_MS = 10 * 60 * 1000;    // the host's phone gone this long: the group is over
+
+/**
+ * One group: the host's phone (id 0) and its guests (1, 2, 3…), star-shaped like the nearby groups.
+ *   phone → relay, binary:  [how many][their ids…][body]     (a guest may only send to the host, id 0)
+ *   relay → phone, binary:  [who it's from][body]
+ *   relay → phone, text:    {t:"hello", id, guests?|host?}  {t:"in"|"out", id} (host)  {t:"host", on} (guests)  {t:"end"}
+ *   host → relay, text:     {t:"kick", id}  {t:"end"}
+ * Only the phone that opened the group can be its host again (its key): a guessed code can't take a group over.
+ * Nothing that goes through is kept.
+ */
+export class GroupRoom {
+  constructor(ctx) {
+    this.ctx = ctx;
+    this.buckets = new Map();
+    this.ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('{"t":"ping"}', '{"t":"pong"}'));
+  }
+
+  /** Every open phone as [socket, who]. */
+  phones() {
+    const out = [];
+    for (const ws of this.ctx.getWebSockets()) {
+      const who = ws.deserializeAttachment();
+      if (who && !who.gone) out.push([ws, who]);
+    }
+    return out;
+  }
+
+  text(ws, message) {
+    try { ws.send(JSON.stringify(message)); } catch { /* it's going away */ }
+  }
+
+  async fetch(request) {
+    const url = new URL(request.url);
+    const key = await this.ctx.storage.get("key");
+    const phones = this.phones();
+    const hostOn = phones.some(([, who]) => who.id === 0);
+    if (request.headers.get("Upgrade") !== "websocket") {
+      // "Is there a group with this code?" (the code typed in SyncUp's search).
+      return Response.json({ open: !!key, people: phones.length }, { headers: { "Cache-Control": "no-store" } });
+    }
+    const pair = new WebSocketPair();
+    const [client, server] = Object.values(pair);
+    if (url.searchParams.get("role") === "host") {
+      const mine = url.searchParams.get("key") || "";
+      if (!/^[0-9a-f]{32}$/.test(mine)) return new Response("No key", { status: 400 });
+      if (key && key !== mine) return new Response("Taken", { status: 409 });
+      if (!key) await this.ctx.storage.put("key", mine);
+      await this.ctx.storage.deleteAlarm();
+      // Back after a drop: its old socket (if it still looks open) is replaced.
+      for (const [ws, who] of phones) if (who.id === 0) this.leave(ws, who, 4000, "replaced");
+      this.ctx.acceptWebSocket(server);
+      server.serializeAttachment({ id: 0 });
+      const guests = phones.filter(([, who]) => who.id !== 0);
+      this.text(server, { t: "hello", id: 0, guests: guests.map(([, who]) => who.id) });
+      for (const [ws] of guests) this.text(ws, { t: "host", on: true });
+    } else {
+      if (!key) return new Response("No such group", { status: 404 });
+      const guests = phones.filter(([, who]) => who.id !== 0);
+      // A little room over the limit: a phone coming back after a drop may still have its old place here.
+      if (guests.length >= GROUP_PHONES + 2) return new Response("Full", { status: 403 });
+      const used = new Set(guests.map(([, who]) => who.id));
+      let id = ((await this.ctx.storage.get("last")) || 0) % 250 + 1;
+      while (used.has(id)) id = id % 250 + 1;
+      await this.ctx.storage.put("last", id);
+      this.ctx.acceptWebSocket(server);
+      server.serializeAttachment({ id });
+      this.text(server, { t: "hello", id, host: hostOn });
+      for (const [ws, who] of phones) if (who.id === 0) this.text(ws, { t: "in", id });
+    }
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  async webSocketMessage(ws, raw) {
+    const me = ws.deserializeAttachment();
+    if (!me || me.gone) return;
+    if (typeof raw === "string") return this.control(ws, me, raw);
+    const size = raw.byteLength;
+    const now = Date.now();
+    const b = this.buckets.get(ws) || { left: GROUP_BURST, at: now };
+    b.left = Math.min(GROUP_BURST, b.left + ((now - b.at) / 1000) * GROUP_REFILL) - size;
+    b.at = now;
+    this.buckets.set(ws, b);
+    if (size > GROUP_FRAME || b.left < 0) return this.close(ws, 4008, "too much");
+    const frame = new Uint8Array(raw);
+    const n = frame[0];
+    if (!n || size < 2 + n) return;
+    const to = new Set(frame.subarray(1, 1 + n));
+    // [n][ids][body] → [from][body]: the last id's place becomes "from", so nothing is copied for a single target.
+    const start = n;
+    frame[start] = me.id;
+    const out = frame.subarray(start);
+    for (const [other, who] of this.phones()) {
+      if (other === ws || !to.has(who.id) || (me.id !== 0 && who.id !== 0)) continue;
+      try { other.send(out); } catch { /* it's going away */ }
+    }
+  }
+
+  async control(ws, me, raw) {
+    if (me.id !== 0 || raw.length > 1000) return;
+    let m;
+    try { m = JSON.parse(raw); } catch { return; }
+    if (m.t === "kick") {
+      for (const [other, who] of this.phones()) if (who.id !== 0 && who.id === m.id) this.leave(other, who, 4003, "removed");
+    } else if (m.t === "end") {
+      await this.end();
+    }
+  }
+
+  async end() {
+    for (const [ws, who] of this.phones()) {
+      if (who.id !== 0) this.text(ws, { t: "end" });
+      this.leave(ws, who, 4010, "over");
+    }
+    await this.ctx.storage.deleteAlarm();
+    await this.ctx.storage.deleteAll();
+  }
+
+  /** The host's phone has been gone too long. */
+  async alarm() {
+    if (!this.phones().some(([, who]) => who.id === 0)) await this.end();
+  }
+
+  /** Close a phone's socket without telling the others (they already know, or it's being replaced). */
+  leave(ws, who, code, reason) {
+    try { ws.serializeAttachment({ ...who, gone: true }); } catch { /* closed already */ }
+    this.close(ws, code, reason);
+  }
+
+  close(ws, code, reason) {
+    try { ws.close(code, reason); } catch { /* closed already */ }
+  }
+
+  async webSocketClose(ws, code, reason) {
+    const me = ws.deserializeAttachment();
+    this.buckets.delete(ws);
+    this.close(ws, code === 1005 || code === 1006 ? 1000 : code, reason);
+    if (!me || me.gone) return;
+    ws.serializeAttachment({ ...me, gone: true });
+    if (me.id === 0) {
+      for (const [other] of this.phones()) this.text(other, { t: "host", on: false });
+      if (await this.ctx.storage.get("key")) await this.ctx.storage.setAlarm(Date.now() + GROUP_HOST_AWAY_MS);
+    } else {
+      for (const [other, who] of this.phones()) if (who.id === 0) this.text(other, { t: "out", id: me.id });
+    }
+  }
+
+  async webSocketError(ws) {
+    await this.webSocketClose(ws, 1011, "error");
+  }
 }

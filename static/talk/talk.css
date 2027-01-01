@@ -250,6 +250,17 @@ a { color: var(--primary); }
 .pin-boxes.bad .pin-box { border-color: var(--danger); }
 .pin-hidden { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; border: 0; color: transparent; background: transparent;
   caret-color: transparent; font-size: 16px; }
+/* A SYNC code: one box per letter, the two halves apart. (.dialog first: wins over the dialog's own text boxes.) */
+.code-boxes { gap: 6px; align-items: center; }
+.code-box { min-width: 0; height: 50px; border-radius: 12px; font-size: 21px; font-weight: 600; padding-top: 0; }
+.code-dash { flex: 0 0 8px; height: 2px; border-radius: 1px; background: var(--muted); }
+.dialog .code-boxes input.pin-hidden { border: 0; padding: 0; background: transparent; }
+@media (max-width: 380px) { .code-boxes { gap: 4px; } .code-box { font-size: 18px; border-radius: 10px; } }
+.code-hint { color: var(--muted); font-size: 13px; margin-top: 8px; }
+.seg { display: flex; gap: 8px; margin: 0 0 14px; }
+.seg-btn { border: 1px solid var(--line); background: transparent; color: var(--text); border-radius: 999px; padding: 7px 14px; font-size: 14px; }
+.seg-btn:hover { background: var(--hover); }
+.seg-btn.on { background: var(--chip); color: var(--primary); border-color: transparent; font-weight: 500; }
 .pin-err { color: var(--danger); font-size: 13px; min-height: 18px; margin-top: 6px; }
 .menu button .batt-glyph { width: 22px; height: 11px; color: var(--muted); }
 

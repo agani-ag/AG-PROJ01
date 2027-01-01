@@ -262,8 +262,9 @@
                         example Magnifier and Colour picker). The picture is used on your phone while the
                         tool is open and is not saved or sent anywhere.</li>
                     <li><strong>Microphone:</strong> Walkie Talkie (in a channel or a SyncUp Group) sends
-                        your voice only while you talk, straight to the nearby phones you chose — never to
-                        our servers, and it is not recorded. The Sensors sound meter measures loudness on
+                        your voice only while you talk, straight to the nearby phones you chose, or, when the
+                        group is open to people from anywhere, over the internet sealed so only the group's
+                        phones can hear it. It is not recorded. The Sensors sound meter measures loudness on
                         your phone. In Talk, a voice note is recorded only while you record it, and is sent as a
                         message only when you send it.</li>
                     <li><strong>Location:</strong> the Sensors tools that need GPS (speed, height, GPS
@@ -281,6 +282,13 @@
                    between the phones over Bluetooth and Wi-Fi. They never pass through or stay on our
                    servers. Photos shared in a group are kept on each phone only until the group ends,
                    unless someone saves them.</p>
+                <p class="block"><strong>Groups from anywhere (only if the host invites people with a code).</strong>
+                   A host can open a SyncUp Group to people who aren't nearby. The group's name, the names
+                   people chose, and the songs, videos, photos, files and voice of the group then go over the
+                   internet to those phones — straight between phones on the same Wi-Fi, otherwise through
+                   SyncUp Live, our relay on Cloudflare. They are encrypted on the phone that sends them and
+                   only the phones in the group can open them; the relay can't read them and doesn't keep
+                   them. The host accepts each person, and the group and its code are gone when it ends.</p>
                 <p class="block"><strong>Files and photos you choose.</strong> When a page asks you to upload a file or
                    take a photo, or you add photos to SyncUp Share or a group, only what you explicitly
                    select (through Android's own picker) or capture is used. SyncUp does not scan your
@@ -343,7 +351,9 @@
                     <li><strong>Cloudflare</strong> also runs <strong>SyncUp Live</strong>: while SyncUp is open, your
                         phone keeps one connection to it so chats and shared activities update at once. Only short
                         signals pass through it — for example "a new message is waiting", "typing" or who's online in a
-                        chat — never your messages, photos or files, and nothing is stored there.</li>
+                        chat — never your messages, photos or files. The one exception is a SyncUp Group opened to
+                        people from anywhere: what the group shares passes through it encrypted, and it can't be
+                        read there. Nothing is stored there.</li>
                     <li><strong>Cloudflare</strong> runs the test server for the Sensors Network test. Only
                         when you press Start, your phone exchanges test data with it to measure your
                         connection, so Cloudflare sees your IP address, as any website does. The test data

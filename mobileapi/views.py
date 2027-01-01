@@ -830,6 +830,8 @@ GO_KINDS = {
     "pesu": ("Message me on Talk", "Open SyncUp to start a Talk chat with this ID.", 8),
     # People (Settings → People): someone's connect code, or a group's invitation.
     "people": ("Connect on SyncUp", "Open SyncUp to connect, or to join this group.", 8),
+    # A SyncUp Group opened to people anywhere (music, video, talk, files over the internet): the host's invite.
+    "group": ("Join my group", "Open SyncUp to join this group from where you are. The host lets you in.", 6),
 }
 
 

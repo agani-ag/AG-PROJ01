@@ -5,7 +5,12 @@ Worker. It passes small signals between them by room: a chat changed, typing, wh
 state. Messages, files and photos still go through the SyncUp API and Cloudinary. Without the relay, everything works
 as before with polling and pushes.
 
-- `worker.js` — the Worker and its one Durable Object (`Hub`).
+**Groups from anywhere** (1 Jan 2027): a SyncUp Group opened to people who aren't nearby meets in its own room,
+`/group/<6 letters>` (`GroupRoom`, one per group, gone 10 minutes after the host leaves). Songs, videos, files and voice
+pass through it encrypted by the phones: the relay only sees sealed pieces and keeps nothing. Phones on the same Wi-Fi
+send straight to each other instead.
+
+- `worker.js` — the Worker and its two Durable Objects (`Hub`, and `GroupRoom` for groups).
 - `wrangler.toml` — its settings (free plan: SQLite Durable Object).
 - Server side: `mobileapi/live.py` signs tickets with `LIVE_SECRET`; the app's engine is `app/.../live/Live.kt`.
 
@@ -45,6 +50,17 @@ To switch it off, remove the two lines from `.env` and reload — the app goes b
 
 Workers: 100,000 requests a day. A phone's connection is one request; its messages are counted much more lightly
 while it waits (hibernation). Plenty for SyncUp's size; Cloudflare's dashboard shows the usage.
+
+Groups from anywhere count more: what a phone sends up is counted at 20 messages to 1 request (what comes down is free),
+so a song is about 9 requests and a 2 GB film about 1,000. When the day's 100,000 are used up, everything on the relay
+stops until 00:00 UTC (5:30 in the morning in India): chats fall back to polling, and groups from anywhere say so.
+Cloudflare's free plan isn't meant for serving lots of video. If groups with films become common, move to the paid
+Workers plan.
+
+## After changing worker.js
+
+Run `npx wrangler@4 deploy` in this folder again. Nothing else changes (same address, same secret). Until then,
+"From anywhere" in the app can't open a group; everything else keeps working.
 
 ## Test it on the PC (no account needed)
 

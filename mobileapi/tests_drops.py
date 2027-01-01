@@ -125,6 +125,9 @@ class GoPageTests(TestCase):
         self.assertContains(r, "syncup://decide/PBS7HK")
         self.assertContains(self.client.get("/go/pesu/h3st4mdu/"), "SYNC-H3ST-4MDU")
         self.assertContains(self.client.get("/go/drop/ABCDEF/"), "A file for you")
+        r = self.client.get("/go/group/abcdef/")
+        self.assertContains(r, "SYNC-ABC-DEF")
+        self.assertContains(r, "syncup://group/ABCDEF")
         self.assertEqual(self.client.get("/go/other/ABCDEF/").status_code, 404)
         self.assertEqual(self.client.get("/go/drop/ABC/").status_code, 404)
 

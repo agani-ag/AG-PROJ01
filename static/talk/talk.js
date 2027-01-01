@@ -606,6 +606,62 @@
       value: function () { return input.value; },
     };
   }
+  // A SYNC code: one box for each letter, like the app (ui/CodeInput.kt; user, 1 Jan 2027). Only what comes after SYNC-
+  // is typed. Pasting the whole code ("SYNC-ABCD-EFGH"), or a message or link with it, fills every box; a click on a
+  // box puts that letter right.
+  function codeClean(t) { return String(t || "").toUpperCase().replace(/[^A-Z0-9]/g, ""); }
+  function codeIn(text, len) {
+    text = String(text || "");
+    var half = "([A-Z0-9]{" + len / 2 + "})";
+    var m = new RegExp("SYNC-" + half + "-?" + half + "(?![A-Z0-9])", "i").exec(text);
+    if (m) return (m[1] + m[2]).toUpperCase();
+    m = new RegExp("(?:/go/[a-z]+/|syncup://[a-z]+/)([A-Z0-9]{" + len + "})(?![A-Z0-9])", "i").exec(text);
+    if (m) return m[1].toUpperCase();
+    var c = codeClean(text);
+    if (c.length === len + 4 && c.indexOf("SYNC") === 0) c = c.slice(4);
+    return c.length === len ? c : "";
+  }
+  function codeBoxes(len, onEnter) {
+    var boxes = [], row = [], last = "";
+    for (var i = 0; i < len; i++) {
+      if (i === len / 2) row.push(h("span", { class: "code-dash" }));
+      boxes.push(h("span", { class: "pin-box code-box" }));
+      row.push(boxes[i]);
+    }
+    var input = h("input", { type: "text", autocomplete: "off", autocapitalize: "characters", spellcheck: "false", class: "pin-hidden",
+      "aria-label": "SYNC ID: " + len + " letters and numbers, without SYNC" });
+    var wrap = h("div", { class: "pin-boxes code-boxes" }, row, input);
+    function paint() {
+      var v = input.value, on = document.activeElement === input, at = input.selectionStart;
+      boxes.forEach(function (b, n) { b.textContent = v.charAt(n); b.classList.toggle("on", on && n === at); });
+    }
+    function set(v, at) { input.value = last = v; input.setSelectionRange(at, at); paint(); }
+    input.addEventListener("input", function () {
+      var at = codeClean(input.value.slice(0, input.selectionStart)).length, v = codeClean(input.value);
+      // Full already: a letter typed in the middle takes the place of the one in that box.
+      var over = v.length - len;
+      if (over > 0) v = (v.slice(0, at) + v.slice(at + over)).slice(0, len);
+      if (v === "SYNC" && last === "SYN") v = "";  // typed out of habit: it's already there
+      set(v, Math.min(at, v.length));
+    });
+    input.addEventListener("paste", function (ev) {
+      var whole = codeIn(ev.clipboardData && ev.clipboardData.getData("text"), len);
+      if (!whole) return;
+      ev.preventDefault();
+      set(whole, len);
+    });
+    input.addEventListener("keydown", function (ev) { if (ev.key === "Enter") { ev.preventDefault(); onEnter(); } });
+    ["focus", "blur", "keyup"].forEach(function (k) { input.addEventListener(k, paint); });
+    wrap.addEventListener("click", function (ev) {
+      // The input lies over the boxes: which one was clicked comes from where.
+      var n = boxes.findIndex(function (b) { var r = b.getBoundingClientRect(); return ev.clientX >= r.left - 4 && ev.clientX <= r.right + 4; });
+      input.focus();
+      if (n >= 0 && n < input.value.length) input.setSelectionRange(n, n + 1);
+      else input.setSelectionRange(input.value.length, input.value.length);
+      paint();
+    });
+    return { el: wrap, focus: function () { setTimeout(function () { input.focus(); paint(); }, 50); }, value: function () { return input.value; } };
+  }
   function askPin(then) {
     if (S.lockOpen) return then();
     var busy = false, closer = null, err = h("div", { class: "pin-err" });
@@ -695,20 +751,30 @@
   }
 
   function newChat() {
-    var input = h("input", { type: "text", placeholder: S.canFind ? "SYNC ID, email or phone number" : "Their SYNC ID (SYNC-XXXX-XXXX)", autocomplete: "off" });
+    var byFind = false, closer = null;
+    var code = codeBoxes(8, function () { go(closer); });
+    var codePart = h("div", null, code.el, h("div", { class: "code-hint", text: "Type only what comes after SYNC-" }));
+    var input = h("input", { type: "text", class: "hidden", placeholder: "name@example.com or 98765 43210", autocomplete: "off" });
     // No message here (user, 12 Dec 2026): find them, the chat opens, write there. They hear nothing until the first message.
-    var go = function (close) {
-      var q = input.value.trim();
-      if (!q) return toast("Type their SYNC ID.");
-      var code = q.replace(/[^A-Za-z0-9]/g, "").toUpperCase().replace(/^SYNC(?=.{8}$)/, "");
-      var p = code.length === 8 && !/@/.test(q) ? call("POST", "pesu/chats/start", { to: code })
-        : S.canFind ? call("POST", "pesu/find", { q: q }) : Promise.reject(new Error("That isn't a SYNC ID."));
-      p.then(function (d) { close(); refreshList().then(function () { if (d.chat) openChat("chat", d.chat.id); }); }).catch(function (e) { toast(e.message); });
-    };
-    var closer = dialog("New chat", (S.canFind ? "Type their SYNC ID — or, signed in, their email or phone number." : "Type their SYNC ID.")
-      + " The chat opens; they see it when you send your first message.", [input], "Open chat", go);
+    function go(close) {
+      var q = input.value.trim(), id = code.value();
+      if (byFind ? !q : id.length !== 8) { toast(byFind ? "Type their email or phone number." : "Fill all 8 boxes with their SYNC ID."); return show(byFind); }
+      (byFind ? call("POST", "pesu/find", { q: q }) : call("POST", "pesu/chats/start", { to: id }))
+        .then(function (d) { close(); refreshList().then(function () { if (d.chat) openChat("chat", d.chat.id); }); }).catch(function (e) { toast(e.message); });
+    }
+    var tabs = [["SYNC ID", false], ["Email or phone", true]].map(function (t) {
+      return h("button", { type: "button", class: "seg-btn", text: t[0], onclick: function () { show(t[1]); } });
+    });
+    function show(find) {
+      byFind = find;
+      tabs[0].classList.toggle("on", !find); tabs[1].classList.toggle("on", find);
+      codePart.classList.toggle("hidden", find); input.classList.toggle("hidden", !find);
+      if (find) setTimeout(function () { input.focus(); }, 50); else code.focus();
+    }
+    closer = dialog("New chat", "The chat opens; they see it when you send your first message.",
+      h("div", null, S.canFind ? h("div", { class: "seg" }, tabs) : null, codePart, input), "Open chat", go);
     input.addEventListener("keydown", function (ev) { if (ev.key === "Enter") { ev.preventDefault(); go(closer); } });
-    setTimeout(function () { input.focus(); }, 50);
+    show(false);
   }
 
   // ---------------------------------------------------------------------------------------------- a chat
