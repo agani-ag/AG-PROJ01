@@ -265,6 +265,8 @@ def me_dict(user, account=None):
         "battery_share": "on" if talk_battery.sharing(user) else "off",
         # Locked chats (talk_lock): whether a Talk chat PIN is set.
         "lock_pin": bool(user.lock_pin),
+        # Calls (talk_calls): switched on here at all, and who may ring me ("" everyone I chat with, "people", "off").
+        "calls": bool(AppConfig.load().talk_calls_enabled and live.configured()), "calls_from": user.calls_from,
     }
 
 
@@ -482,6 +484,9 @@ def me(request):
             if f in body:
                 setattr(user, f, bool(body.get(f)))
                 fields.append(f)
+        if body.get("calls_from") in ("", "people", "off"):
+            user.calls_from = body["calls_from"]
+            fields.append("calls_from")
         if fields:
             user.save(update_fields=fields)
         if "battery_share" in body:
@@ -730,9 +735,9 @@ def _new_chat(me_, peer, via, force_request=False):
     if chat is not None:
         side = chat.side(me_)
         if chat.state == "request" and side == "b":  # they asked me: reaching out to them says yes
-            chat.state = "open"
+            chat.state, chat.b_wrote = "open", True
         setattr(chat, f"{side}_hidden", False)
-        chat.save(update_fields=["state", "a_hidden", "b_hidden"])
+        chat.save(update_fields=["state", "a_hidden", "b_hidden", "b_wrote"])
         return chat, None
     if PesuChat.objects.filter(a=me_, created_at__gte=timezone.now() - timedelta(days=1)).count() >= NEW_CHATS_PER_DAY:
         return None, _no("You've started a lot of chats today. Please try again tomorrow.", 429)
@@ -842,6 +847,8 @@ def chat_thread(request, chat_id):
     out["peer_battery"] = talk_battery.for_view(me_, peer)
     if before is None and after is None and from_id is None:
         talk_battery.chat_opened(me_, peer)
+        from . import talk_calls
+        out["call"] = talk_calls.for_thread(chat, me_)  # the call buttons: {ok, why, direct}
     return JsonResponse({"chat": out, "messages": [message_dict(m, me_, ctx) for m in rows], "has_more": more})
 
 
@@ -909,7 +916,8 @@ def _post(me_, chat, body, copied=None):
     setattr(chat, f"{side}_read", msg.id)
     chat.a_hidden = chat.b_hidden = False
     chat.last_at = msg.created_at
-    chat.save(update_fields=["state", f"{side}_read", "a_hidden", "b_hidden", "last_at"])
+    chat.b_wrote = chat.b_wrote or side == "b"
+    chat.save(update_fields=["state", f"{side}_read", "a_hidden", "b_hidden", "last_at", "b_wrote"])
     what = "request" if chat.state == "request" else "message"
     # SyncUp Live (user, 3 Dec 2026: chats quick and real): the message itself to their open phones — it shows at
     # once, no fetch — and to my own other phones; then a silent push for phones that aren't open.
@@ -1026,8 +1034,8 @@ def accept(request, chat_id):
     chat = _my_chat(request, chat_id)
     if chat.state != "request" or chat.b_id != request.pesu.id:
         return _no("There's no request to accept.", 400)
-    chat.state = "open"
-    chat.save(update_fields=["state"])
+    chat.state, chat.b_wrote = "open", True
+    chat.save(update_fields=["state", "b_wrote"])
     nudge(chat.a, chat, "accepted")
     return JsonResponse({"chat": chat_dict(chat, request.pesu)})
 
@@ -1177,6 +1185,8 @@ def cleanup(now=None):
         stats["pesu_messages"] = old.delete()[0]
         from . import talk_groups  # People groups' chats keep the same days
         stats["pesu_group_uploads"], stats["pesu_group_messages"] = talk_groups.cleanup(now, days)
+    from . import talk_calls
+    stats.update(talk_calls.cleanup(now))
     idle = PesuUser.objects.filter(account__isnull=True, banned_at__isnull=True,
                                    last_seen__lt=now - timedelta(days=IDLE_DAYS))
     n = 0

@@ -30,6 +30,10 @@
             <div class="text"><b>Master switch</b><span class="help">Off hides Talk in the app for everyone and stops its messages. Chats are kept.</span></div>
             <label class="switch"><input type="checkbox" name="pesu_enabled" {% if cfg.pesu_enabled %}checked{% endif %}><span class="track"></span><span class="sr-only">Talk enabled</span></label>
         </div>
+        <div class="switch-row">
+            <div class="text"><b>Voice and video calls</b><span class="help">Off takes the call buttons out of Talk, on phones and on the web. Each person also chooses who can call them.</span></div>
+            <label class="switch"><input type="checkbox" name="talk_calls_enabled" {% if cfg.talk_calls_enabled %}checked{% endif %}><span class="track"></span><span class="sr-only">Calls enabled</span></label>
+        </div>
         <div class="help">Public pages the app links to: <a href="{% url 'pesu_terms' %}" target="_blank" rel="noopener">Talk rules</a> · <a href="{% url 'child_safety' %}" target="_blank" rel="noopener">Child safety standards</a> (use this one in Play Console).</div>
         <div><button class="btn btn-primary" type="submit">{% icon "save" %}Save</button></div>
     </form>

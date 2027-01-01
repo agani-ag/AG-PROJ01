@@ -218,8 +218,9 @@ def _web_ticket(user, account):
     # Named like the phone's ticket (acct:<id> signed in): a group chat's phones see who's typing from it.
     sub = f"acct:{account.id}" if account is not None else f"pesu:{user.code}"
     from .talk_web import support_on
-    pub = ["pesu:*"] + groups + (["agents"] if support_on(user) else [])
-    ticket, claims = make_ticket(sub, rooms + groups, [], pub, ttl=WEB_TTL)
+    # room:call-<token>: a Talk call's two devices agree on their connection there (talk_calls.py).
+    pub = ["pesu:*", "room:call-*"] + groups + (["agents"] if support_on(user) else [])
+    ticket, claims = make_ticket(sub, rooms + groups, ["room:call-*"], pub, ttl=WEB_TTL)
     return JsonResponse({"url": settings.LIVE_URL, "ticket": ticket, "exp": claims["exp"], "sub": claims["sub"],
                          "listen": claims["listen"]})
 

@@ -20,6 +20,7 @@ from django.conf import settings
 from django.conf.urls.static import static
 
 from mobileapi import pesu as mobile_pesu
+from mobileapi import share_web
 from mobileapi import talk_web
 from mobileapi import tv_apk
 from mobileapi import views as mobile_views
@@ -44,6 +45,12 @@ urlpatterns = [
     path('talk/api/pair', talk_web.pair, name='talk_web_pair'),
     path('talk/api/state', talk_web.state, name='talk_web_state'),
     path('talk/api/logout', talk_web.logout, name='talk_web_logout'),
+    # SyncUp Share on the web (share_web.py): files straight between a browser and a phone; /share/<code>/ joins one.
+    path('share', share_web.page, name='share_web'),
+    path('share/', share_web.page),
+    path('share/api/ticket', share_web.ticket, name='share_web_ticket'),
+    path('share/api/drop/<str:code>', share_web.drop, name='share_web_drop'),
+    path('share/<str:code>/', share_web.page, name='share_web_code'),
     # SyncUp for TVs without the Play Store (tv_apk.py): the page, the file, and its version.
     path('tv', tv_apk.install_page, name='tv_install'),
     path('tv/', tv_apk.install_page),

@@ -225,6 +225,20 @@
                    leaves or is removed from the group has their messages in it deleted. Pushes about new messages
                    carry no message text. See the
                    <a href="{% url 'pesu_terms' %}">Talk rules</a>.</p>
+                <p class="block"><strong>Talk voice and video calls.</strong> Only someone whose chat you accepted
+                   can call you, and you can turn calls off in Talk's settings. What you say and show goes between
+                   the two devices encrypted and <strong>is never recorded or kept</strong>, by us or by anyone who
+                   carries it. If you're connected in People the two devices talk straight to each other when they
+                   can, so each can see the other's internet address; otherwise the call goes through
+                   <strong>Cloudflare's</strong> relay, which hides it and can't hear or see the call. We keep who
+                   called whom, when, whether it was answered and how long it lasted, as a line in your chat. The
+                   push that makes the other phone ring carries no names.</p>
+                <p class="block"><strong>Files straight to a computer or phone (SyncUp Share and our /share
+                   page).</strong> The files go encrypted between the two devices and <strong>are never uploaded to
+                   us or stored on the way</strong>; the other side gets them only after you allow it. The two
+                   devices see each other's internet address. When they can't reach each other directly, the files
+                   pass through <strong>Cloudflare's</strong> relay, which can't read them. We don't keep a record
+                   of what was sent or to whom.</p>
 
                 <p class="block"><strong>Device information (automatic, for every install).</strong> A per-installation
                    identifier, a Firebase Cloud Messaging (FCM) push token, the app version, Android version,
@@ -256,17 +270,20 @@
                 <p class="block"><strong>Camera, microphone, location and physical activity (only when a feature needs
                    them).</strong> Android asks you before any of these is used, and you can say no.
                    <strong>None of them is sent to or stored on our servers</strong>, apart from a Talk voice
-                   note you record and send.</p>
+                   note you record and send. A Talk call carries your voice and, if you switch it on, your camera
+                   to the person you're talking to; it isn't recorded.</p>
                 <ul class="list">
                     <li><strong>Camera:</strong> the Sensors tools that look through the camera (for
                         example Magnifier and Colour picker). The picture is used on your phone while the
-                        tool is open and is not saved or sent anywhere.</li>
+                        tool is open and is not saved or sent anywhere. In a Talk video call, the person you're
+                        calling sees your camera while it is on.</li>
                     <li><strong>Microphone:</strong> Walkie Talkie (in a channel or a SyncUp Group) sends
                         your voice only while you talk, straight to the nearby phones you chose, or, when the
                         group is open to people from anywhere, over the internet sealed so only the group's
                         phones can hear it. It is not recorded. The Sensors sound meter measures loudness on
                         your phone. In Talk, a voice note is recorded only while you record it, and is sent as a
-                        message only when you send it.</li>
+                        message only when you send it; in a Talk call, the other person hears you until you mute
+                        yourself or hang up.</li>
                     <li><strong>Location:</strong> the Sensors tools that need GPS (speed, height, GPS
                         status) and, on older Android versions, finding nearby phones for SyncUp Share and
                         SyncUp Group. Used on your phone only.</li>
@@ -353,7 +370,10 @@
                         signals pass through it — for example "a new message is waiting", "typing" or who's online in a
                         chat — never your messages, photos or files. The one exception is a SyncUp Group opened to
                         people from anywhere: what the group shares passes through it encrypted, and it can't be
-                        read there. Nothing is stored there.</li>
+                        read there. Nothing is stored there. Cloudflare's call relay also carries Talk calls, and
+                        files you send straight to another device, when the two can't or shouldn't connect directly.
+                        They are encrypted from one device to the other, and Cloudflare sees only the two internet
+                        addresses and how much passes.</li>
                     <li><strong>Cloudflare</strong> runs the test server for the Sensors Network test. Only
                         when you press Start, your phone exchanges test data with it to measure your
                         connection, so Cloudflare sees your IP address, as any website does. The test data
@@ -431,10 +451,12 @@
             <section id="permissions-summary">
                 <h2><span class="num">8.</span> Permissions summary</h2>
                 <ul class="defs">
-                    <li><strong>Camera</strong><span class="sr-only"> — </span><span class="def">the Sensors tools that use the camera, and in-app pages
-                        that ask. Never sent to us.</span></li>
+                    <li><strong>Camera</strong><span class="sr-only"> — </span><span class="def">the Sensors tools that use the camera, scanning QR codes, Talk
+                        video calls (only to the person you're calling), and in-app pages that ask. Never sent to
+                        us.</span></li>
                     <li><strong>Microphone</strong><span class="sr-only"> — </span><span class="def">Walkie Talkie (to the nearby phones you chose), the
-                        Sensors sound meter, Talk voice notes (sent only when you send one), and in-app pages that ask.</span></li>
+                        Sensors sound meter, Talk voice notes (sent only when you send one), Talk calls (only to the
+                        person you're calling), and in-app pages that ask.</span></li>
                     <li><strong>Location</strong><span class="sr-only"> — </span><span class="def">the Sensors GPS tools, finding nearby phones on older
                         Android versions, and in-app pages that ask. Used on your phone; not collected by
                         us.</span></li>
@@ -451,8 +473,11 @@
                     <li><strong>Notifications</strong><span class="sr-only"> — </span><span class="def">to show push notifications and reminders.</span></li>
                     <li><strong>Fingerprint / face</strong><span class="sr-only"> — </span><span class="def">only if you turn on the app lock with
                         biometrics.</span></li>
-                    <li><strong>Running in the background</strong><span class="sr-only"> — </span><span class="def">to keep music, transfers, downloads and
-                        Walkie Talkie going while the screen is off; a notification shows while they do.</span></li>
+                    <li><strong>Running in the background</strong><span class="sr-only"> — </span><span class="def">to keep music, transfers, downloads, Talk
+                        calls and Walkie Talkie going while the screen is off; a notification shows while they
+                        do.</span></li>
+                    <li><strong>Full-screen notifications</strong><span class="sr-only"> — </span><span class="def">only to show an incoming Talk call when
+                        your phone is locked.</span></li>
                     <li><strong>Run after reboot</strong><span class="sr-only"> — </span><span class="def">to restore your scheduled reminders after a restart.</span></li>
                 </ul>
             </section>

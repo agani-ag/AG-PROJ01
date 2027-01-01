@@ -824,6 +824,9 @@ class AppConfig(models.Model):
     pesu_enabled = models.BooleanField(
         default=True, help_text="Master on/off for Pesu. Off: the app hides it and its API refuses.",
     )
+    talk_calls_enabled = models.BooleanField(
+        default=True, help_text="Voice and video calls in Talk. Off: the call buttons go and nobody can ring.",
+    )
 
     # ---- Live radio (AudioSync broadcasters register their public stream URL here; the ingest
     # endpoint is open — see mobileapi/radio.py) ----
@@ -1602,6 +1605,8 @@ class PesuUser(models.Model):
     # Locked chats (user, 12 Dec 2026 — talk_lock.py): Talk's own PIN (a password hash; empty = none set), apart from
     # SyncUp's App lock. The phone may open them with the fingerprint instead; the web asks for this PIN.
     lock_pin = models.CharField(max_length=128, blank=True, default="")
+    # Who can call me (talk_calls.py): "" = everyone I chat with, "people" = my People connections, "off" = nobody.
+    calls_from = models.CharField(max_length=8, blank=True, default="")
 
     def __str__(self):
         return self.shown_code
@@ -1660,6 +1665,8 @@ class PesuChat(models.Model):
     # "1 new message".
     a_locked = models.BooleanField(default=False)
     b_locked = models.BooleanField(default=False)
+    # `b` has written here or accepted it (`a` started it): only then may `a` call them (talk_calls.py).
+    b_wrote = models.BooleanField(default=False)
 
     class Meta:
         indexes = [models.Index(fields=["a", "b"])]
@@ -1701,6 +1708,30 @@ class PesuMessage(models.Model):
 
     def __str__(self):
         return f"{self.sender}: {self.text[:40] or self.media_kind}"
+
+
+class TalkCall(models.Model):
+    """One voice or video call in a Talk chat (user, 1 Jan 2027 — talk_calls.py): who rang whom and how it went. The
+    sound and picture never come here; the line in the chat ("Voice call · 3:12") is an ordinary message."""
+    STATES = [("ringing", "Ringing"), ("answered", "In the call"), ("declined", "Declined"), ("missed", "No answer"),
+              ("cancelled", "Cancelled"), ("ended", "Ended"), ("busy", "Busy")]
+    token = models.CharField(max_length=40, unique=True)
+    chat = models.ForeignKey(PesuChat, on_delete=models.CASCADE, related_name="calls")
+    caller = models.ForeignKey(PesuUser, on_delete=models.CASCADE, related_name="+")
+    callee = models.ForeignKey(PesuUser, on_delete=models.CASCADE, related_name="+")
+    video = models.BooleanField(default=False)
+    direct = models.BooleanField(default=False, help_text="Connected in People: the two devices may connect directly.")
+    state = models.CharField(max_length=10, choices=STATES, default="ringing", db_index=True)
+    # Which of each person's devices has the call (a random name each device gives itself per call).
+    caller_client = models.CharField(max_length=40, blank=True, default="")
+    callee_client = models.CharField(max_length=40, blank=True, default="")
+    created_at = models.DateTimeField(default=timezone.now, db_index=True)
+    answered_at = models.DateTimeField(null=True, blank=True)
+    beat_at = models.DateTimeField(null=True, blank=True)  # the devices say once a minute that it's still going
+    ended_at = models.DateTimeField(null=True, blank=True)
+
+    def __str__(self):
+        return f"{self.caller} → {self.callee} ({self.state})"
 
 
 class PesuReaction(models.Model):

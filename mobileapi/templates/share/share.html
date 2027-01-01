@@ -1,0 +1,23 @@
+{% load static ui %}<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <meta name="referrer" content="no-referrer">
+  <title>SyncUp Share</title>
+  <meta name="description" content="Send files of any size straight between your phone and your computer.">
+  <link rel="icon" href="{% static_v 'talk/talk-icon.svg' %}" type="image/svg+xml">
+  <link rel="stylesheet" href="{% static_v 'share/share.css' %}">
+</head>
+<body>
+  {# SyncUp Share on the web (mobileapi/share_web.py): everything is drawn by share.js; the files go by p2p.js. #}
+  <div id="share" data-code="{{ code }}" data-bad="{{ bad|yesno:'1,0' }}" data-on="{{ on|yesno:'1,0' }}" data-app="{{ app_url }}" data-play="{{ play_url }}">
+    <noscript><p class="noscript">SyncUp Share needs JavaScript switched on.</p></noscript>
+  </div>
+  <script src="{% static_v 'rtc/rtc.js' %}"></script>
+  <script src="{% static_v 'rtc/qr.js' %}"></script>
+  <script src="{% static_v 'share/p2p.js' %}"></script>
+  <script src="{% static_v 'share/share.js' %}"></script>
+</body>
+</html>

@@ -8,6 +8,7 @@ from . import people
 from . import talk_groups
 from . import talk_more
 from . import talk_lock
+from . import talk_calls
 from . import live
 from . import drops
 from . import radio
@@ -109,6 +110,11 @@ urlpatterns = [
     path("pesu/web/settings", pesu.web_settings, name="app_pesu_web_settings"),
     path("pesu/web/<int:link_id>/answer", pesu.web_answer, name="app_pesu_web_answer"),
     path("pesu/web/<int:link_id>/logout", pesu.web_logout, name="app_pesu_web_logout"),
+    # Talk calls (talk_calls.py): voice and video between two people.
+    path("pesu/chats/<int:chat_id>/call", talk_calls.start, name="app_pesu_call"),
+    path("pesu/calls/now", talk_calls.now, name="app_pesu_call_now"),
+    path("pesu/calls/<str:token>", talk_calls.one, name="app_pesu_call_one"),
+    path("pesu/calls/<str:token>/<str:action>", talk_calls.act, name="app_pesu_call_act"),
     path("live/ticket", live.ticket, name="app_live_ticket"),  # SyncUp Live relay (live.py)
     # Talk → Groups: each People group's chat (talk_groups.py).
     path("pesu/groups", talk_groups.groups, name="app_pesu_groups"),

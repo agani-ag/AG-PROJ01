@@ -21,6 +21,12 @@
 // Each group is a Durable Object of its own ([GroupRoom]), so songs, voice and videos never slow the chat signals.
 // It passes BINARY frames between the host's phone and its guests and can't read them: the phones agree on their
 // own keys (the 4 digits both show), and everything after that is sealed. See [GroupRoom] for the frames.
+//
+// Talk calls and big files between two devices (user, 1 Jan 2027): GET /ice?ticket=… → {iceServers, relay}. The two
+// devices find each other with Cloudflare's STUN, and when they may not (or can't) connect directly, sound, picture
+// or files pass through Cloudflare's TURN relay, encrypted end to end. Its login is made here for each call and runs
+// out by itself: TURN_KEY_ID and TURN_KEY_API_TOKEN (secrets) — without them, relay is false and only direct
+// connections work.
 
 const MAX_MESSAGE = 8 * 1024;     // bytes: signals only
 const MAX_PUBLISH = 64 * 1024;    // the server's own signed signals (a chat message itself, to a few rooms)
@@ -28,6 +34,13 @@ const MAX_ITEMS = 10;             // rooms in one server publish
 const MAX_ROOMS = 50;             // rooms one socket listens to
 const BURST = 80;                 // messages a socket may send at once…
 const REFILL_PER_SEC = 30;        // …and per second after that (the remote's pointer sends 25 a second)
+
+const TURN_API = "https://rtc.live.cloudflare.com/v1/turn/keys";
+const STUN = { urls: ["stun:stun.cloudflare.com:3478"] };
+const ICE_TTL = 6 * 3600;         // seconds a call's relay login lasts
+const ICE_TTL_SHARE = 2 * 3600;   // …and one for files on the public /share page
+const ICE_PER_HOUR = 60;          // relay logins one person (or browser) may get in an hour
+const ICE_PER_HOUR_SHARE = 20;    // …and everybody behind one internet address on the public /share page
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
@@ -66,6 +79,40 @@ function allowed(patterns, room) {
   return (patterns || []).some((p) => (p.endsWith("*") ? room.startsWith(p.slice(0, -1)) : room === p));
 }
 
+/** STUN, and a fresh TURN login when this Worker has a TURN key. */
+async function iceServers(claims, env, ip) {
+  const cors = { "Access-Control-Allow-Origin": "*", "Cache-Control": "no-store" };
+  const calls = allowed(claims.join, "room:call-x"), files = allowed(claims.join, "room:p2p-x");
+  if (!calls && !files) return Response.json({ error: "Not with this ticket" }, { status: 403, headers: cors });
+  const none = (why) => Response.json({ iceServers: [STUN], relay: false, why }, { headers: cors });
+  if (!env.TURN_KEY_ID || !env.TURN_KEY_API_TOKEN) return none("not set up");
+  const hub = env.HUB.get(env.HUB.idFromName("hub"));
+  // The share page's tickets are for anyone ("web:<random>"): those are counted by internet address instead.
+  const who = String(claims.sub).startsWith("web:") ? "ip:" + ip : String(claims.sub);
+  const ok = await hub.fetch(new Request("https://hub/ice", { method: "POST", body: who }));
+  if (ok.status !== 200) return Response.json({ error: "Too many calls. Try again later." }, { status: 429, headers: cors });
+  const ttl = calls ? ICE_TTL : ICE_TTL_SHARE;
+  try {
+    const r = await fetch(`${env.TURN_API || TURN_API}/${env.TURN_KEY_ID}/credentials/generate-ice-servers`, {
+      method: "POST", body: JSON.stringify({ ttl }),
+      headers: { Authorization: `Bearer ${env.TURN_KEY_API_TOKEN}`, "Content-Type": "application/json" },
+    });
+    if (!r.ok) {
+      console.log("TURN login refused:", r.status);
+      return none("refused");
+    }
+    const servers = [].concat((await r.json()).iceServers || []);
+    // Port 53 is blocked by browsers and only slows the start down.
+    const clean = servers.map((s) => ({ ...s, urls: [].concat(s.urls || []).filter((u) => !/:53(\?|$)/.test(u)) }))
+      .filter((s) => s.urls.length);
+    if (!clean.some((s) => s.username)) return none("empty");
+    return Response.json({ iceServers: clean, relay: true, ttl }, { headers: cors });
+  } catch (e) {
+    console.log("TURN login failed:", e && e.message);
+    return none("unreachable");
+  }
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -85,6 +132,11 @@ export default {
       }
       const hub = env.HUB.get(env.HUB.idFromName("hub"));
       return hub.fetch(new Request("https://hub/publish", { method: "POST", body }));
+    }
+    if (url.pathname === "/ice" && request.method === "GET") {
+      const claims = await verifyTicket(url.searchParams.get("ticket"), env.LIVE_SECRET);
+      if (!claims) return new Response("Bad or old ticket", { status: 401, headers: { "Access-Control-Allow-Origin": "*" } });
+      return iceServers(claims, env, request.headers.get("CF-Connecting-IP") || "");
     }
     const group = url.pathname.match(/^\/group\/([A-Z0-9]{6})$/);
     if (group) {
@@ -111,11 +163,24 @@ export class Hub {
   constructor(ctx, env) {
     this.ctx = ctx;
     this.env = env;
+    this.ice = new Map();   // who got relay logins this hour: sub → [since, how many]
     this.ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('{"t":"ping"}', '{"t":"pong"}'));
   }
 
+  /** May [sub] have another relay login? Kept in memory only: a little brake, not an account. */
+  iceAllowed(sub) {
+    const now = Date.now();
+    if (this.ice.size > 5000) this.ice.clear();
+    const had = this.ice.get(sub);
+    if (!had || now - had[0] > 3600_000) { this.ice.set(sub, [now, 1]); return true; }
+    had[1] += 1;
+    return had[1] <= (sub.startsWith("ip:") ? ICE_PER_HOUR_SHARE : ICE_PER_HOUR);
+  }
+
   async fetch(request) {
-    if (new URL(request.url).pathname === "/publish") {
+    const path = new URL(request.url).pathname;
+    if (path === "/ice") return new Response(null, { status: this.iceAllowed(await request.text()) ? 200 : 429 });
+    if (path === "/publish") {
       const m = JSON.parse(await request.text());
       const items = Array.isArray(m.items) ? m.items : [{ room: m.room, data: m.data }];
       let sent = 0;

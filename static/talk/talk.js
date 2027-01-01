@@ -99,6 +99,7 @@
     lock: "M18 8h-1V6A5 5 0 0 0 7 6v2H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V10a2 2 0 0 0-2-2zM9 6a3 3 0 0 1 6 0v2H9V6zm9 14H6V10h12v10zm-6-3a2 2 0 1 0 0-4 2 2 0 0 0 0 4z",
     lockOpen: "M18 8h-1V6A5 5 0 0 0 7.1 5h2.07A3 3 0 0 1 15 6v2H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V10a2 2 0 0 0-2-2zm0 12H6V10h12v10zm-6-3a2 2 0 1 0 0-4 2 2 0 0 0 0 4z",
     down: "M7.41 8.59 12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z",
+    call: "M6.62 10.79a15.05 15.05 0 0 0 6.59 6.59l2.2-2.2a1 1 0 0 1 1.02-.24c1.12.37 2.33.57 3.57.57a1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1.02z",
     newChat: "M20 2H4a2 2 0 0 0-2 2v18l4-4h14a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2zm-3 9h-4v4h-2v-4H7V9h4V5h2v4h4z",
   };
   function iconBtn(name, title, onclick) {
@@ -168,6 +169,14 @@
     var m = BATT.exec(String(text || "").trim());
     return m && +m[2] <= 100 ? { level: +m[2], charging: !!m[3], caption: (m[4] || "").trim(), yours: m[1] !== "Battery" } : null;
   }
+  // A finished call (user, 1 Jan 2027 — mobileapi/talk_calls.py writes the line, CallLine in the app): shown as a card.
+  var CALL = /^(📞 Voice|🎥 Video) call · (No answer|Declined|Busy|\d{1,3}(?::\d\d){1,2})$/;
+  function callLine(text) { var m = CALL.exec(String(text || "")); return m ? { video: m[1] !== "📞 Voice", how: m[2], talked: /^\d/.test(m[2]) } : null; }
+  function callWords(c, mine) {
+    var kind = c.video ? "ideo call" : "oice call";  // after a V or a v
+    if (c.talked) return "V" + kind + " · " + c.how;
+    return mine || c.how === "Declined" ? "V" + kind + " · " + c.how : "Missed v" + kind;
+  }
   // "yours": the battery of the one who gets the message ("please charge it").
   function batteryWords(b, mine) { return (!b.yours ? "Battery " : mine ? "Their battery " : "Your battery ") + b.level + "%" + (b.charging ? " · Charging" : ""); }
   // What a message is, in words and an icon: [icon name or null, words].
@@ -185,6 +194,8 @@
     if (p) return ["pin", p.caption ? "Location · " + p.caption : "Location"];
     var b = battery(m.text);
     if (b) return ["battery", batteryWords(b, m.mine) + (b.caption ? " · " + b.caption : "")];
+    var cl = callLine(m.text);
+    if (cl) return [cl.video ? "video" : "call", callWords(cl, m.mine)];
     var md = m.media, k = md ? kindOf(md.kind, md.gif, md.name) : [null, ""];
     if (m.text) return [k[0], k[1] && k[0] !== "file" ? m.text : k[1] ? k[1] + " · " + m.text : m.text];
     return [k[0], k[1] || "New message"];
@@ -232,86 +243,6 @@
   }
   function keep(t) { token = t || ""; try { if (token) localStorage.setItem(KEY, token); else localStorage.removeItem(KEY); } catch (e) { /* private mode */ } }
 
-  // ================================================================================================ QR code
-  // A version-2 QR (25×25, low error correction, byte mode — up to 32 bytes; ours is "syncup-web:" + 8). Written out
-  // here so the page needs no library: Reed–Solomon over GF(256), the fixed patterns, the data in its zigzag, mask 0.
-  var QR = (function () {
-    var SIZE = 25, DATA = 34, ECC = 10;
-    function mul(x, y) { var z = 0; for (var i = 7; i >= 0; i--) { z = (z << 1) ^ ((z >>> 7) * 0x11D); z ^= ((y >>> i) & 1) * x; } return z & 0xFF; }
-    function divisor(deg) {
-      var r = []; for (var i = 0; i < deg - 1; i++) r.push(0); r.push(1);
-      var root = 1;
-      for (i = 0; i < deg; i++) {
-        for (var j = 0; j < r.length; j++) { r[j] = mul(r[j], root); if (j + 1 < r.length) r[j] ^= r[j + 1]; }
-        root = mul(root, 2);
-      }
-      return r;
-    }
-    function remainder(data, div) {
-      var r = div.map(function () { return 0; });
-      data.forEach(function (b) {
-        var f = b ^ r.shift(); r.push(0);
-        div.forEach(function (c, i) { r[i] ^= mul(c, f); });
-      });
-      return r;
-    }
-    function encode(text) {
-      var bytes = Array.prototype.slice.call(new TextEncoder().encode(text));
-      if (bytes.length > 32) throw new Error("Too long for the QR.");
-      var bits = [];
-      function put(v, n) { for (var i = n - 1; i >= 0; i--) bits.push((v >>> i) & 1); }
-      put(4, 4); put(bytes.length, 8); bytes.forEach(function (b) { put(b, 8); });
-      put(0, Math.min(4, DATA * 8 - bits.length));
-      while (bits.length % 8) bits.push(0);
-      var data = [];
-      for (var i = 0; i < bits.length; i += 8) { var v = 0; for (var j = 0; j < 8; j++) v = (v << 1) | bits[i + j]; data.push(v); }
-      for (var pad = 0xEC; data.length < DATA; pad ^= 0xEC ^ 0x11) data.push(pad);
-      var words = data.concat(remainder(data, divisor(ECC)));
-      var m = [], fn = [];
-      for (var y = 0; y < SIZE; y++) { m.push(new Array(SIZE).fill(false)); fn.push(new Array(SIZE).fill(false)); }
-      function set(x, y, dark) { m[y][x] = dark; fn[y][x] = true; }
-      for (i = 0; i < SIZE; i++) { set(6, i, i % 2 === 0); set(i, 6, i % 2 === 0); }  // timing
-      [[3, 3], [SIZE - 4, 3], [3, SIZE - 4]].forEach(function (c) {  // finders (+ separators)
-        for (var dy = -4; dy <= 4; dy++) for (var dx = -4; dx <= 4; dx++) {
-          var d = Math.max(Math.abs(dx), Math.abs(dy)), x = c[0] + dx, yy = c[1] + dy;
-          if (x >= 0 && x < SIZE && yy >= 0 && yy < SIZE) set(x, yy, d !== 2 && d !== 4);
-        }
-      });
-      for (var ay = -2; ay <= 2; ay++) for (var ax = -2; ax <= 2; ax++) set(18 + ax, 18 + ay, Math.max(Math.abs(ax), Math.abs(ay)) !== 1);  // alignment
-      // Format: low error correction (01) and mask 0, BCH-protected, twice.
-      var fmt = (1 << 3) | 0, rem = fmt;
-      for (i = 0; i < 10; i++) rem = (rem << 1) ^ ((rem >>> 9) * 0x537);
-      var f = ((fmt << 10) | rem) ^ 0x5412;
-      function fb(i) { return ((f >>> i) & 1) !== 0; }
-      for (i = 0; i <= 5; i++) set(8, i, fb(i));
-      set(8, 7, fb(6)); set(8, 8, fb(7)); set(7, 8, fb(8));
-      for (i = 9; i < 15; i++) set(14 - i, 8, fb(i));
-      for (i = 0; i < 8; i++) set(SIZE - 1 - i, 8, fb(i));
-      for (i = 8; i < 15; i++) set(8, SIZE - 15 + i, fb(i));
-      set(8, SIZE - 8, true);  // the dark module
-      var k = 0;
-      for (var right = SIZE - 1; right >= 1; right -= 2) {
-        if (right === 6) right = 5;
-        for (var vert = 0; vert < SIZE; vert++) for (j = 0; j < 2; j++) {
-          var x = right - j, upward = ((right + 1) & 2) === 0, yy = upward ? SIZE - 1 - vert : vert;
-          if (!fn[yy][x] && k < words.length * 8) { m[yy][x] = ((words[k >>> 3] >>> (7 - (k & 7))) & 1) !== 0; k++; }
-        }
-      }
-      for (y = 0; y < SIZE; y++) for (x = 0; x < SIZE; x++) if (!fn[y][x] && (x + y) % 2 === 0) m[y][x] = !m[y][x];
-      return m;
-    }
-    function draw(canvas, text) {
-      var m = encode(text), quiet = 2, n = SIZE + quiet * 2, scale = 8;
-      canvas.width = canvas.height = n * scale;
-      var c = canvas.getContext("2d");
-      c.fillStyle = "#fff"; c.fillRect(0, 0, canvas.width, canvas.height);
-      c.fillStyle = "#000";
-      for (var y = 0; y < SIZE; y++) for (var x = 0; x < SIZE; x++) if (m[y][x]) c.fillRect((x + quiet) * scale, (y + quiet) * scale, scale, scale);
-    }
-    return { draw: draw, encode: encode };
-  })();
-  window.SyncUpTalkQR = QR;  // (for checking the drawing; nothing else uses it)
-
   // ================================================================================================ linking
   var linkTimers = [];
   function clearLinkTimers() { linkTimers.forEach(function (t) { clearTimeout(t); clearInterval(t); }); linkTimers = []; }
@@ -348,7 +279,7 @@
       over.classList.add("hidden");
       call("POST", "pair", {}, WEB).then(function (d) {
         if (d.token) keep(d.token);
-        QR.draw(canvas, d.qr);
+        window.SyncQR.draw(canvas, d.qr);
         code.textContent = d.shown;
         var left = function () { return Math.max(0, d.expires_ms - Date.now()); };
         var tick = function () { bar.style.width = (100 * left() / d.life_ms) + "%"; };
@@ -395,6 +326,7 @@
   function stopApp() {
     timers.forEach(function (t) { clearInterval(t); clearTimeout(t); });
     timers = [];
+    calls.stop();
     if (relay) { relay.stop(); relay = null; }
     S = null;
     document.title = "SyncUp Talk";
@@ -753,7 +685,10 @@
   function newChat() {
     var byFind = false, closer = null;
     var code = codeBoxes(8, function () { go(closer); });
-    var codePart = h("div", null, code.el, h("div", { class: "code-hint", text: "Type only what comes after SYNC-" }));
+    // S Y N C in boxes of their own: only to read (user, 1 Jan 2027).
+    var sync = h("div", { class: "sync-boxes", role: "img", "aria-label": "SYNC" });
+    "SYNC".split("").forEach(function (c) { sync.appendChild(h("i", { text: c })); });
+    var codePart = h("div", null, sync, code.el);
     var input = h("input", { type: "text", class: "hidden", placeholder: "name@example.com or 98765 43210", autocomplete: "off" });
     // No message here (user, 12 Dec 2026): find them, the chat opens, write there. They hear nothing until the first message.
     function go(close) {
@@ -810,7 +745,11 @@
 
   T.take = function (d) {
     if (this.type === "chat") {
-      if (d.chat) { var pr = Math.max((d.chat.peer_read || 0), (this.chat && this.chat.peer_read) || 0); this.chat = d.chat; this.chat.peer_read = pr; }
+      if (d.chat) {
+        var pr = Math.max((d.chat.peer_read || 0), (this.chat && this.chat.peer_read) || 0), was = this.chat && this.chat.call;
+        this.chat = d.chat; this.chat.peer_read = pr;
+        if (!d.chat.call && was) this.chat.call = was;  // whether they can be called comes with the whole page only
+      }
     } else {
       if (d.group) this.group = d.group;
       if (d.members) this.members = d.members;
@@ -983,8 +922,25 @@
       h("div", { class: "who", onclick: function () { self.info(); } },
         peer ? avatar(label(peer), peer.code, true, this.online) : avatar(this.title(), "g" + this.id, true),
         h("div", { style: "min-width:0" }, h("div", { class: "n", text: this.title() }), sub.text ? h("div", { class: "s" + (sub.hi ? " hi" : ""), text: sub.text }) : null)),
+      this.callBtn("call", "Voice call", false), this.callBtn("video", "Video call", true),
       this.loaded ? iconBtn("search", "Search this chat", function () { self.openFind(); }) : null,
       this.loaded ? iconBtn("more", "More", function (ev) { self.chatMenu(ev); }) : null);
+  };
+  // The call buttons (calls.js): only between two people; greyed when this person can't be called now, with the
+  // reason when clicked.
+  T.callBtn = function (icon, title, video) {
+    var self = this, c = this.type === "chat" && this.loaded && this.chat;
+    if (!c || !(S.me && S.me.calls) || c.state !== "open") return null;
+    var b = iconBtn(icon, title, function () { self.ring(video); });
+    if (c.call && !c.call.ok) b.classList.add("dim");
+    return b;
+  };
+  T.ring = function (video) {
+    var c = this.chat;
+    if (this.type !== "chat" || !c) return;
+    if (!(S.me && S.me.calls)) return toast("Calls are switched off right now.");
+    if (c.call && !c.call.ok) return toast(c.call.why);
+    calls.start(this.id, c.peer, video);
   };
 
   // Drawn without flicker (user, 13 Dec 2026): a message that didn't change keeps its element, so pictures don't
@@ -1042,8 +998,14 @@
     var bubble = h("div", { class: "bubble" });
     if (m.reply) bubble.appendChild(this.quote(m.reply));
     if (md) bubble.appendChild(media(md));
-    var p = place(m.text), b = battery(m.text);
-    if (b) {
+    var p = place(m.text), b = battery(m.text), cl = callLine(m.text);
+    if (cl) {
+      var missed = !cl.talked && !mine && cl.how !== "Declined";
+      bubble.appendChild(h("button", { class: "call-line" + (missed ? " missed" : ""), title: "Call back", onclick: function () { self.ring(cl.video); } },
+        h("span", { class: "ic" }, svg(ICON[cl.video ? "video" : "call"])),
+        h("span", null, h("b", { text: cl.talked ? (cl.video ? "Video call" : "Voice call") : missed ? (cl.video ? "Missed video call" : "Missed voice call") : (cl.video ? "Video call" : "Voice call") }),
+          h("br"), h("span", { class: "how", text: cl.talked ? cl.how : missed ? "Click to call back" : cl.how }))));
+    } else if (b) {
       var owner = b.yours && !mine ? "Your battery" : mine && !b.yours ? "My battery" : ((this.type === "group" ? m.from && m.from.name : label(this.chat && this.chat.peer)) || "Someone") + "'s battery";
       bubble.appendChild(h("div", { class: "batt-sent" }, h("div", { class: "who", text: owner }), batteryGlyph(b.level, b.charging, 92),
         h("div", { class: "lv", style: "color:" + batteryColour(b.level), text: b.level + "%" }), h("div", { class: "st", text: b.charging ? "Charging" : "Not charging" })));
@@ -1079,8 +1041,9 @@
     if (q.gone) return h("div", { class: "quote" }, h("div", { class: "qt", text: q.gone === "deleted" ? "Message deleted" : "Message unavailable" }));
     var who = q.mine ? "You" : q.name || (this.type === "chat" ? label(this.chat && this.chat.peer) : "Someone");
     var b = battery(q.text);
-    var k = place(q.text) ? ["pin", "Location"] : b ? ["battery", ""] : kindOf(q.kind, q.gif, q.file);
-    var what = place(q.text) ? "Location" : b ? batteryWords(b, q.mine) : q.text || k[1];
+    var qc = callLine(q.text);
+    var k = qc ? [qc.video ? "video" : "call", ""] : place(q.text) ? ["pin", "Location"] : b ? ["battery", ""] : kindOf(q.kind, q.gif, q.file);
+    var what = qc ? callWords(qc, q.mine) : place(q.text) ? "Location" : b ? batteryWords(b, q.mine) : q.text || k[1];
     return h("div", { class: "quote", onclick: function () { self.jump(q.id); } }, h("div", { class: "qn", text: who }),
       h("div", { class: "qt" }, k[0] ? h("span", { class: "ki" }, svg(ICON[k[0]])) : null, what));
   };
@@ -1457,9 +1420,9 @@
     var canDelete = mine || this.type === "chat" || (this.group && this.group.owner);
     menu(ev.currentTarget || ev.target, [
       ["Reply", function () { self.reply(m); }, false, "reply"],
-      battery(m.text) ? null : ["Forward", function () { self.forward(m); }, false, "forward"],  // a battery stays its owner's
+      battery(m.text) || callLine(m.text) ? null : ["Forward", function () { self.forward(m); }, false, "forward"],  // a battery stays its owner's
       text ? ["Copy", function () { navigator.clipboard.writeText(text).then(function () { toast("Copied."); }); }, false, "copy"] : null,
-      mine && m.text && !m.media && !place(m.text) && !battery(m.text) ? ["Edit", function () { self.edit(m); }, false, "edit"] : null,
+      mine && m.text && !m.media && !place(m.text) && !battery(m.text) && !callLine(m.text) ? ["Edit", function () { self.edit(m); }, false, "edit"] : null,
       canDelete ? [mine ? "Delete for everyone" : this.type === "chat" ? "Delete for me" : "Delete", function () { self.del(m); }, true, "trash"] : null,
     ], ["👍", "❤️", "😂", "😮", "😢", "🙏"], function (e) { self.react(m, e); }, ev.clientX, ev.clientY);
   };
@@ -2014,19 +1977,24 @@
 
   // ================================================================================================ live
   function startRelay() {
-    var ws = null, wait = 2000, stopped = false, asking = {}, keepAlive = null;
+    var ws = null, wait = 2000, stopped = false, asking = {}, keepAlive = null, last = null, rooms = {};  // rooms: a call's room
     function connect() {
       if (stopped) return;
       call("GET", "live/ticket").then(function (t) {
         if (stopped) return;
+        last = t;
         ws = new WebSocket(t.url + "?ticket=" + encodeURIComponent(t.ticket));
-        ws.onopen = function () { wait = 2000; checkOnline(); };
+        ws.onopen = function () {
+          wait = 2000; checkOnline(); calls.checkNow();
+          Object.keys(rooms).forEach(function (r) { ws.send(JSON.stringify({ t: "join", room: r })); if (rooms[r].back) rooms[r].back(); });
+        };
         ws.onmessage = function (e) {
           var m; try { m = JSON.parse(e.data); } catch (x) { return; }
           if (m.t === "who" && asking[m.room]) { asking[m.room](m); delete asking[m.room]; return; }
+          if (m.t === "msg" && rooms[m.room]) { rooms[m.room].on(m); return; }
           if (m.t === "msg") onLive(m);
         };
-        ws.onclose = function () { ws = null; if (!stopped) { setTimeout(connect, wait); wait = Math.min(wait * 2, 60000); } };
+        ws.onclose = function () { ws = null; if (!stopped) { if (calls.busy()) wait = 1000; setTimeout(connect, wait); wait = Math.min(wait * 2, 60000); } };
       }).catch(function () { if (!stopped) { setTimeout(connect, wait); wait = Math.min(wait * 2, 60000); } });
     }
     // Every minute something is said to the relay: an old ticket gets the line closed, and a new one is fetched (or
@@ -2035,6 +2003,10 @@
     connect();
     return {
       up: function () { return !!(ws && ws.readyState === 1); },
+      ticket: function () { return last; },
+      // A call's own room: [on] gets its messages, [back] runs when the line comes back after a drop.
+      join: function (room, on, back) { rooms[room] = { on: on, back: back }; if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t: "join", room: room })); },
+      leave: function (room) { delete rooms[room]; if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t: "leave", room: room })); },
       send: function (room, data) { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t: "pub", room: room, data: data })); },
       who: function (room) {
         return new Promise(function (resolve, reject) {
@@ -2062,6 +2034,7 @@
       }
       return;
     }
+    if (d.kind === "call" && m.from === "server" && d.call) { calls.onCall(d.call); return; }
     if (d.kind !== "pesu" || m.from !== "server") return;
     if (d.what === "web_out") { if (d.link === S.link) loggedOut(); return; }
     var end = t ? t.atEnd() : false;
@@ -2167,6 +2140,18 @@
       n.onclick = function () { window.focus(); openChat(type, id); n.close(); };
     } catch (e) { /* some browsers only allow notifications from a service worker */ }
   }
+
+  // ================================================================================================ calls (calls.js)
+  var calls = window.TalkCalls({
+    h: h, svg: svg, avatar: function (name, key) { return avatar(name, key); }, label: label, toast: toast, call: call,
+    relay: function () { return relay || { up: function () { return false; }, send: function () { }, join: function () { }, leave: function () { }, ticket: function () { return null; } }; },
+    clock: function (s) { s = Math.max(0, Math.floor(s)); return (s >= 3600 ? Math.floor(s / 3600) + ":" + two(Math.floor(s % 3600 / 60)) : Math.floor(s / 60)) + ":" + two(s % 60); },
+    icon: function () { return root.ownerDocument.querySelector("link[rel=icon]").href; },
+    // The page is closing: one last word to the server, sent even so.
+    last: function (path, body, skip) {
+      if (!skip) fetch(API + path, { method: "POST", keepalive: true, headers: { "X-Talk-Web": token, "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(function () { });
+    },
+  });
 
   // ================================================================================================ start
   if (root.getAttribute("data-on") !== "1") { showOff(); return; }
