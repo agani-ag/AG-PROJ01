@@ -162,6 +162,14 @@
     var lat = parseFloat(m[1]), lng = parseFloat(m[2]);
     return (lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) ? { lat: lat, lng: lng, caption: (m[3] || "").trim() } : null;
   }
+  // A battery sent from the app (user, 1 Jan 2027 — BatteryMessage there): an ordinary line, shown as a card.
+  var BATT = /^🔋 (Battery|Your battery) (\d{1,3})%( · Charging)?(?:\n\n([\s\S]+))?$/;
+  function battery(text) {
+    var m = BATT.exec(String(text || "").trim());
+    return m && +m[2] <= 100 ? { level: +m[2], charging: !!m[3], caption: (m[4] || "").trim(), yours: m[1] !== "Battery" } : null;
+  }
+  // "yours": the battery of the one who gets the message ("please charge it").
+  function batteryWords(b, mine) { return (!b.yours ? "Battery " : mine ? "Their battery " : "Your battery ") + b.level + "%" + (b.charging ? " · Charging" : ""); }
   // What a message is, in words and an icon: [icon name or null, words].
   function kindOf(kind, gif, name) {
     if (gif) return ["gif", "GIF"];
@@ -175,6 +183,8 @@
     if (!m) return [null, "New chat"];
     var p = place(m.text);
     if (p) return ["pin", p.caption ? "Location · " + p.caption : "Location"];
+    var b = battery(m.text);
+    if (b) return ["battery", batteryWords(b, m.mine) + (b.caption ? " · " + b.caption : "")];
     var md = m.media, k = md ? kindOf(md.kind, md.gif, md.name) : [null, ""];
     if (m.text) return [k[0], k[1] && k[0] !== "file" ? m.text : k[1] ? k[1] + " · " + m.text : m.text];
     return [k[0], k[1] || "New message"];
@@ -966,8 +976,13 @@
     var bubble = h("div", { class: "bubble" });
     if (m.reply) bubble.appendChild(this.quote(m.reply));
     if (md) bubble.appendChild(media(md));
-    var p = place(m.text);
-    if (p) {
+    var p = place(m.text), b = battery(m.text);
+    if (b) {
+      var owner = b.yours && !mine ? "Your battery" : mine && !b.yours ? "My battery" : ((this.type === "group" ? m.from && m.from.name : label(this.chat && this.chat.peer)) || "Someone") + "'s battery";
+      bubble.appendChild(h("div", { class: "batt-sent" }, h("div", { class: "who", text: owner }), batteryGlyph(b.level, b.charging, 92),
+        h("div", { class: "lv", style: "color:" + batteryColour(b.level), text: b.level + "%" }), h("div", { class: "st", text: b.charging ? "Charging" : "Not charging" })));
+      if (b.caption) add(bubble, linkify(b.caption));
+    } else if (p) {
       bubble.appendChild(h("a", { class: "place", href: "https://maps.google.com/?q=" + p.lat.toFixed(5) + "," + p.lng.toFixed(5), target: "_blank", rel: "noopener noreferrer" },
         h("span", { class: "pin" }, svg(ICON.pin)), h("span", null, h("b", { text: "Location" }), h("br"), p.lat.toFixed(5) + ", " + p.lng.toFixed(5))));
       if (p.caption) add(bubble, linkify(p.caption));
@@ -997,8 +1012,9 @@
     var self = this;
     if (q.gone) return h("div", { class: "quote" }, h("div", { class: "qt", text: q.gone === "deleted" ? "Message deleted" : "Message unavailable" }));
     var who = q.mine ? "You" : q.name || (this.type === "chat" ? label(this.chat && this.chat.peer) : "Someone");
-    var k = place(q.text) ? ["pin", "Location"] : kindOf(q.kind, q.gif, q.file);
-    var what = place(q.text) ? "Location" : q.text || k[1];
+    var b = battery(q.text);
+    var k = place(q.text) ? ["pin", "Location"] : b ? ["battery", ""] : kindOf(q.kind, q.gif, q.file);
+    var what = place(q.text) ? "Location" : b ? batteryWords(b, q.mine) : q.text || k[1];
     return h("div", { class: "quote", onclick: function () { self.jump(q.id); } }, h("div", { class: "qn", text: who }),
       h("div", { class: "qt" }, k[0] ? h("span", { class: "ki" }, svg(ICON[k[0]])) : null, what));
   };
@@ -1149,10 +1165,11 @@
     function pick(kind, accept) { self.fileKind = kind; self.fileIn.accept = accept; self.fileIn.click(); }
     menu(ev.currentTarget, [
       ["Photos & videos", function () { pick(null, "image/*,video/*"); }, false, "image"],
-      ["GIF", function () { self.gifDialog(function () { pick("gif", "image/gif,video/mp4"); }); }, false, "gif"],
       ["Audio", function () { pick("audio", "audio/*"); }, false, "audio"],
       ["Document", function () { pick("file", ""); }, false, "file"],
+      "-",  // the same order as the app's 📎 (user, 1 Jan 2027)
       ["Location", function () { self.location(); }, false, "pin"],
+      ["GIF", function () { self.gifDialog(function () { pick("gif", "image/gif,video/mp4"); }); }, false, "gif"],
     ]);
   };
 
@@ -1374,9 +1391,9 @@
     var canDelete = mine || this.type === "chat" || (this.group && this.group.owner);
     menu(ev.currentTarget || ev.target, [
       ["Reply", function () { self.reply(m); }, false, "reply"],
-      ["Forward", function () { self.forward(m); }, false, "forward"],
+      battery(m.text) ? null : ["Forward", function () { self.forward(m); }, false, "forward"],  // a battery stays its owner's
       text ? ["Copy", function () { navigator.clipboard.writeText(text).then(function () { toast("Copied."); }); }, false, "copy"] : null,
-      mine && m.text && !m.media && !place(m.text) ? ["Edit", function () { self.edit(m); }, false, "edit"] : null,
+      mine && m.text && !m.media && !place(m.text) && !battery(m.text) ? ["Edit", function () { self.edit(m); }, false, "edit"] : null,
       canDelete ? [mine ? "Delete for everyone" : this.type === "chat" ? "Delete for me" : "Delete", function () { self.del(m); }, true, "trash"] : null,
     ], ["👍", "❤️", "😂", "😮", "😢", "🙏"], function (e) { self.react(m, e); }, ev.clientX, ev.clientY);
   };
@@ -1446,10 +1463,8 @@
       ]);
       return;
     }
-    var c = this.chat || {}, b = batteryShown(c.peer_battery);
+    var c = this.chat || {};  // their battery is in Contact info, not here (user, 1 Jan 2027)
     menu(ev.currentTarget, [
-      // Their battery, first in ⋮ (user, 12 Dec 2026 — moved out of the bar).
-      b ? [(b.charging ? "Charging " : "") + b.level + "%", function () { self.info(); }, false, null, batteryGlyph(b.level, b.charging, 22)] : null,
       ["Contact info", function () { self.info(); }, false, "info"],
       ["Search", function () { self.openFind(); }, false, "search"],
       [c.locked ? "Unlock chat" : "Lock chat", function () { self.setLocked(!c.locked); }, false, c.locked ? "lockOpen" : "lock"],
@@ -1547,6 +1562,12 @@
         h("div", { class: "lv" }, batteryGlyph(shown.level, shown.charging, 40), shown.level + "%"),
         h("div", { class: "note", text: (shown.charging ? "Charging" : "Not charging") + " · updated " + seenText(shown.at_ms) }),
         h("p", { text: (peer.name || "They") + " share their battery with you. It updates live while you both have SyncUp open." })));
+    } else {
+      // No fresh level: a greyed, crossed-out battery that says so (user, 1 Jan 2027).
+      var old = b && !b.hint && b.level != null;
+      parts.push(h("div", { class: "battery-card off" },
+        h("div", { class: "lv" }, batteryGlyph(old ? b.level : 0, false, 40, true), old ? b.level + "%" : "No battery status"),
+        h("div", { class: "note", text: old ? "Old battery status · last updated " + seenText(b.at_ms) : label(peer) + "'s phone hasn't sent one lately." })));
     }
     dialog(label(peer), null, parts, null);
   };
@@ -1787,17 +1808,21 @@
   // ================================================================================================ battery
   function batteryShown(b) { return b && !b.hint && b.level != null && Date.now() - b.at_ms < 2 * 3600000 ? b : null; }
   function batteryColour(l) { return l <= 15 ? "#DC2626" : l <= 30 ? "#D97706" : "#16A34A"; }
-  // A battery drawn to the level (like the app's BatteryGlyph): outline, nub, coloured fill, a bolt while charging.
-  function batteryGlyph(level, charging, width) {
+  // A battery drawn to the level (like the app's BatteryGlyph): outline, nub, coloured fill, a bolt while charging;
+  // off = no fresh level: grey and crossed out.
+  function batteryGlyph(level, charging, width, off) {
     var NS = "http://www.w3.org/2000/svg", s = document.createElementNS(NS, "svg");
-    var lv = Math.max(0, Math.min(100, level || 0)), col = batteryColour(lv);
+    var lv = Math.max(0, Math.min(100, level || 0)), col = off ? "currentColor" : batteryColour(lv);
     s.setAttribute("viewBox", "0 0 28 14"); s.setAttribute("width", width || 26); s.setAttribute("height", Math.round((width || 26) / 2));
     s.setAttribute("class", "batt-glyph"); s.setAttribute("aria-hidden", "true");
     function el(tag, a) { var e = document.createElementNS(NS, tag); Object.keys(a).forEach(function (k) { e.setAttribute(k, a[k]); }); s.appendChild(e); return e; }
     el("rect", { x: 0.9, y: 0.9, width: 23.2, height: 12.2, rx: 3, fill: "none", stroke: "currentColor", "stroke-width": 1.6, opacity: 0.75 });
     el("rect", { x: 25, y: 4.5, width: 2.2, height: 5, rx: 1, fill: "currentColor", opacity: 0.75 });
-    if (lv > 0) el("rect", { x: 2.6, y: 2.6, width: Math.max(1.5, 19.8 * lv / 100), height: 8.8, rx: 1.6, fill: col });
-    if (charging) el("path", { d: "M14.2 1.6 8.6 7.7h3.6l-1.4 4.7 5.6-6.2h-3.6z", fill: "currentColor", stroke: "var(--panel)", "stroke-width": 1.1, "stroke-linejoin": "round" });
+    if (lv > 0) el("rect", { x: 2.6, y: 2.6, width: Math.max(1.5, 19.8 * lv / 100), height: 8.8, rx: 1.6, fill: col, opacity: off ? 0.3 : 1 });
+    if (off) {
+      el("path", { d: "M5 13.6 20 .4", fill: "none", stroke: "var(--panel2)", "stroke-width": 4, "stroke-linecap": "round" });
+      el("path", { d: "M5 13.6 20 .4", fill: "none", stroke: "currentColor", "stroke-width": 1.6, "stroke-linecap": "round" });
+    } else if (charging) el("path", { d: "M14.2 1.6 8.6 7.7h3.6l-1.4 4.7 5.6-6.2h-3.6z", fill: "currentColor", stroke: "var(--panel)", "stroke-width": 1.1, "stroke-linejoin": "round" });
     return s;
   }
 
@@ -1816,6 +1841,7 @@
       return h("button", { text: e, onclick: function () { closeMenu(); onEmoji(e); } });
     })));
     (items || []).filter(Boolean).forEach(function (it) {
+      if (it === "-") { m.appendChild(h("div", { class: "split" })); return; }
       m.appendChild(h("button", { class: it[2] ? "danger" : "", onclick: function () { closeMenu(); it[1](); } },
         it[4] || (it[3] ? svg(ICON[it[3]]) : h("span", { class: "no-ic" })), it[0]));
     });

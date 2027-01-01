@@ -1155,15 +1155,24 @@ def message_days():
     return AppConfig.load().cleanup_chat_days or 0
 
 
+def unread_days():
+    """How long a message the other person hasn't read is kept (Settings → Data retention → Unread chat messages;
+    0 = until it's read; user, 1 Jan 2027)."""
+    return AppConfig.load().cleanup_unread_chat_days or 0
+
+
 def cleanup(now=None):
     now = now or timezone.now()
     stats = {}
-    days = message_days()
-    if days:
-        # Like the chat with admin: a message the other person hasn't read yet is kept, however old.
+    days, unread_for = message_days(), unread_days()
+    if days or unread_for:
+        # Like the chat with admin: a message the other person hasn't read yet has its own days (0 = kept, however old).
         unread = (Q(sender_id=F("chat__a_id"), id__gt=F("chat__b_read"))
                   | Q(sender_id=F("chat__b_id"), id__gt=F("chat__a_read")))
-        old = PesuMessage.objects.filter(created_at__lt=now - timedelta(days=days)).exclude(unread)
+        from .cleanup import old_messages
+        # A request nobody has answered keeps its unread message: without it, it would vanish from their requests.
+        rows = PesuMessage.objects.exclude(unread & Q(chat__state="request"))
+        old = old_messages(rows, unread, now, days, unread_for)
         stats["pesu_uploads"] = delete_media(old)
         stats["pesu_messages"] = old.delete()[0]
         from . import talk_groups  # People groups' chats keep the same days
@@ -1187,7 +1196,7 @@ def _page_context():
     return {
         "company_name": cfg.privacy_company_name or PRIVACY_FALLBACK_COMPANY,
         "contact_email": cfg.privacy_contact_email or cfg.support_email or PRIVACY_FALLBACK_EMAIL,
-        "message_days": message_days(), "idle_days": IDLE_DAYS,
+        "message_days": message_days(), "unread_days": unread_days(), "idle_days": IDLE_DAYS,
     }
 
 

@@ -133,6 +133,12 @@ a { color: var(--primary); }
 .quote .qn { font-weight: 600; font-size: 12px; }
 .quote .qt { opacity: .85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 360px; }
 .place { display: flex; gap: 10px; align-items: center; text-decoration: none; color: inherit; padding: 4px 0; }
+/* A battery sent from the app: a card like a picture, its own background so the level's colour reads on any bubble. */
+.batt-sent { width: 200px; background: var(--panel); color: var(--text); border-radius: 12px; padding: 14px 12px; margin: 2px 0 4px; text-align: center; }
+.batt-sent .who, .batt-sent .st { font-size: 12.5px; color: var(--muted); }
+.batt-sent .who { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.batt-sent .batt-glyph { width: 92px; height: 46px; margin: 12px auto 6px; display: block; color: var(--muted); }
+.batt-sent .lv { font-size: 28px; font-weight: 600; line-height: 1.2; }
 .place .pin svg { width: 30px; height: 30px; fill: #ef4444; display: block; }
 .reacts { display: flex; gap: 4px; margin: -6px 8px 2px; z-index: 1; }
 .reacts span { background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 1px 7px; font-size: 13px; cursor: pointer; }
@@ -178,6 +184,7 @@ a { color: var(--primary); }
 .menu button.danger { color: var(--danger); }
 .menu button svg { width: 20px; height: 20px; fill: var(--muted); flex: 0 0 auto; }
 .menu button.danger svg { fill: var(--danger); }
+.menu .split { height: 1px; background: var(--line); margin: 4px 0; }
 .menu .no-ic { width: 20px; flex: 0 0 auto; }
 .menu .emojis { display: flex; gap: 2px; padding: 4px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
 .menu .emojis button { width: 36px; height: 36px; padding: 0; justify-content: center; font-size: 20px; border-radius: 50%; }
@@ -193,6 +200,7 @@ a { color: var(--primary); }
 .dialog .center { text-align: center; }
 .battery-card { background: var(--panel2); border-radius: 16px; padding: 14px 16px; margin-top: 14px; text-align: left; }
 .battery-card .lv { font-size: 26px; font-weight: 600; display: flex; align-items: center; gap: 4px; }
+.battery-card.off .lv { font-size: 18px; color: var(--muted); }
 .battery-card .lv svg { width: 28px; height: 28px; fill: currentColor; }
 .viewer { position: fixed; inset: 0; background: rgba(0,0,0,.9); z-index: 70; display: flex; align-items: center; justify-content: center; cursor: zoom-out; }
 .viewer img, .viewer video { max-width: 94vw; max-height: 92vh; border-radius: 8px; }

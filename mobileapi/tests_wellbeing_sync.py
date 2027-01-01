@@ -1,6 +1,7 @@
 """Tools → Wellbeing through the account sync: the new kinds, their caps, pings and admin counts.
 Run: python manage.py test mobileapi.tests_wellbeing_sync"""
 import json
+import time
 from unittest import mock
 
 from django.contrib.auth import get_user_model
@@ -26,7 +27,7 @@ class WellbeingSyncTests(TestCase):
         return r.json()
 
     def test_every_wellbeing_kind_round_trips(self):
-        now = 1_760_000_000_000
+        now = int(time.time() * 1000)  # water and steps older than 400 days aren't kept
         kinds = sorted(browser_sync.WELLBEING_KINDS)
         changes = [{"kind": k, "key": f"{k}-1", "data": {"v": 1}, "updated_ms": now, "deleted": False} for k in kinds]
         changes.append({"kind": "water", "key": "settings", "data": {"goal": 2000}, "updated_ms": now, "deleted": False})

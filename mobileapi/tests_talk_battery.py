@@ -1,5 +1,5 @@
 """Talk battery sharing (talk_battery.py; user, 12 Dec 2026): ON for everyone by default (they can turn it off), seen by
-the people they have an open chat with — no "who can see" choice and no fair swap; too old = not shown; live changes to
+the people they have an open chat with — no "who can see" choice and no fair swap; an old one goes with its time; live changes to
 those people; the "send a fresh one" push when someone opens the chat. No push or relay leaves the machine.
 Run: python manage.py test mobileapi.tests_talk_battery"""
 from datetime import timedelta
@@ -64,10 +64,13 @@ class SharingTests(BatteryCase):
         r = self.call("get", f"pesu/chats/{chat['id']}", None, hc).json()
         self.assertIsNone(r["chat"]["peer_battery"])
 
-    def test_older_than_two_hours_isnt_shown(self):
+    def test_an_old_level_is_sent_with_its_time(self):
+        """The apps grey one older than 2 hours and say how old it is (release 15 and older show nothing)."""
         self.report(self.ha, 23)
-        PesuUser.objects.filter(pk=self.a.pk).update(battery_at=timezone.now() - timedelta(hours=2, minutes=1))
-        self.assertIsNone(self.seen_by(self.hb))
+        at = timezone.now() - timedelta(days=5)
+        PesuUser.objects.filter(pk=self.a.pk).update(battery_at=at)
+        got = self.seen_by(self.hb)
+        self.assertEqual((got["level"], got["at_ms"]), (23, int(at.timestamp() * 1000)))
 
     def test_turning_it_off_forgets_the_level_and_keeps_nothing_new(self):
         self.report(self.ha, 90)

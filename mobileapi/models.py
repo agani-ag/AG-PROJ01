@@ -792,6 +792,10 @@ class AppConfig(models.Model):
     cleanup_chat_days = models.PositiveIntegerField(
         default=30, help_text="Delete chat messages older than this (unread messages are always kept; 0 = keep all).",
     )
+    # Unread ones have their own days (user, 1 Jan 2027); 0 = kept until they're read, as before.
+    cleanup_unread_chat_days = models.PositiveIntegerField(
+        default=0, help_text="Delete chat messages nobody has read yet when older than this (0 = keep until read).",
+    )
     cleanup_inactive_device_days = models.PositiveIntegerField(
         default=30, help_text="Delete deactivated devices not seen in this many days (0 = keep all).",
     )

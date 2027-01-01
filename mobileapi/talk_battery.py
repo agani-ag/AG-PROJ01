@@ -3,7 +3,8 @@
 * ON for everyone by default; the person can turn it off (PesuUser.battery_share: "" = on, "off" = off; user,
   12 Dec 2026: no "who can see" choice and no fair swap). It shows to the people they have an open Talk chat with.
 * Only the level (0–100) and charging are kept — nothing else about the phone.
-* A level older than [FRESH] isn't shown at all (too old to mean anything).
+* A level older than 2 hours is sent with its time, and shown greyed as an old one (user, 1 Jan 2027; app release 15
+  and older show nothing then).
 * Shown in a 1:1 chat's header and the person's info page (the app); the chat list and group chats show none.
 * While SyncUp is open the phone sends changes (at most about once a minute) and the people who can see it get them
   at once over SyncUp Live. When it's closed, a 30-minute check sends it, and opening someone's chat asks their phone
@@ -21,7 +22,6 @@ from .models import PesuChat, PesuUser
 logger = logging.getLogger(__name__)
 
 OFF = "off"
-FRESH = timedelta(hours=2)
 PING_EVERY = timedelta(minutes=10)
 STALE_AFTER = timedelta(minutes=10)   # opening the chat asks for a new one when it's older than this
 
@@ -51,10 +51,11 @@ def level_dict(owner):
 
 
 def for_view(viewer, owner):
-    """What [viewer]'s app shows about [owner]'s battery: the level ({level, charging, at_ms}), or None."""
+    """What [viewer]'s app shows about [owner]'s battery: the last level ({level, charging, at_ms} — the app greys one
+    older than 2 hours), or None."""
     if not in_circle(viewer, owner):
         return None
-    if owner.battery_level is None or owner.battery_at is None or timezone.now() - owner.battery_at > FRESH:
+    if owner.battery_level is None or owner.battery_at is None:
         return None
     return level_dict(owner)
 

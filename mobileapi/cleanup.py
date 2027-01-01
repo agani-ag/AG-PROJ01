@@ -4,7 +4,7 @@ Prunes rows that accumulate forever (logs, expired tokens/sessions, old chat, de
 finished cron reminders) using the admin-editable windows on AppConfig. Bulk deletes only, so a
 run is a handful of fast SQL statements. Never touches active/current data:
 
-  * unread chat is always kept, regardless of age;
+  * unread chat is kept until it's read, unless the admin gave it its own days (cleanup_unread_chat_days);
   * device (delivery="device") reminders and any active/pending reminder are never removed;
   * only deactivated devices are eligible.
 
@@ -50,6 +50,17 @@ HISTORY_REPEATS_AFTER_DAYS = 30
 DELETE_BATCH = 500  # ids per DELETE, under SQLite's limit on query variables
 
 
+def old_messages(rows, unread, now, read_days, unread_days):
+    """The chat messages in [rows] to remove: read ones older than [read_days], and those matching [unread] (a Q) older
+    than [unread_days]. 0 = keep."""
+    due = Q(pk__in=[])
+    if read_days:
+        due |= Q(created_at__lt=now - timedelta(days=read_days)) & ~unread
+    if unread_days:
+        due |= Q(created_at__lt=now - timedelta(days=unread_days)) & unread
+    return rows.filter(due)
+
+
 def run_cleanup(vacuum=False):
     cfg = AppConfig.load()
     now = timezone.now()
@@ -66,12 +77,11 @@ def run_cleanup(vacuum=False):
         stats["telegram_logs"] = AppTelegramLog.objects.filter(created_at__lt=cutoff).delete()[0]
         stats["verify_prompts"] = AppActionRequest.objects.filter(created_at__lt=cutoff).delete()[0]
 
-    if cfg.cleanup_chat_days:
-        cutoff = now - timedelta(days=cfg.cleanup_chat_days)
+    if cfg.cleanup_chat_days or cfg.cleanup_unread_chat_days:
         # "Unread by the recipient" — a user message the admin hasn't read, or an admin message
-        # the user hasn't read — is kept no matter how old.
+        # the user hasn't read — goes by its own days.
         unread = Q(sender="user", read_by_admin=False) | Q(sender="admin", read_by_user=False)
-        old = AppChatMessage.objects.filter(created_at__lt=cutoff).exclude(unread)
+        old = old_messages(AppChatMessage.objects.all(), unread, now, cfg.cleanup_chat_days, cfg.cleanup_unread_chat_days)
         pictures = list(old.exclude(image_public_id="").values_list("image_public_id", flat=True))
         stats["chat_messages"] = old.delete()[0]
         if pictures:  # their pictures leave Cloudinary too (best effort)

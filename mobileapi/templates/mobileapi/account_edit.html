@@ -12,6 +12,10 @@
   .ln-go { position: relative; z-index: 1; display: flex; flex: none; gap: 12px; border-radius: 999px; }
   .ln-go:hover { text-decoration: none; }
   .ln-go:hover .badge { box-shadow: 0 0 0 1px currentColor; }
+  .talk-qr { align-items: center; text-align: center; }
+  /* QR codes need a light background to scan, in both themes */
+  .talk-qr #talk-qr-code { padding: 12px; background: #fff; border: 1px solid var(--border); border-radius: var(--radius); line-height: 0; }
+  .talk-qr b { font-size: 18px; letter-spacing: .04em; }
 </style>
 {% endblock %}
 
@@ -39,6 +43,11 @@
             {% if account.email %}<a class="chip" href="mailto:{{ account.email }}" title="Send an email to {{ account.email }}">{% icon "mail" %}{{ account.email }}</a>{% endif %}
             {% if account.phone %}<a class="chip" href="tel:{{ account.phone|tel }}" title="Call {{ account.phone }}">{% icon "phone" %}{{ account.phone }}</a>{% endif %}
             {% if account.username %}<span class="chip">{% icon "at-sign" %}{{ account.username }}</span>{% endif %}
+            {# Their Talk ID (user, 1 Jan 2027): the QR, and a link SyncUp's own browser opens as the chat (app qr/Qr.kt). #}
+            {% if talk == "on" %}
+            <button type="button" class="chip" data-open-dialog="#talk-qr" title="Show their Talk QR code">{% icon "qr-code" %}SYNC-{{ talk_id.shown_code }}</button>
+            <a class="chip" href="{% url 'go_page' 'pesu' talk_id.code %}" title="In SyncUp's browser this opens the chat with {{ account.name }}">{% icon "message-circle" %}Open in Talk</a>
+            {% endif %}
         </div>
         {% endif %}
     </div>
@@ -312,4 +321,42 @@
     </div>
     {% endif %}
 </div>
+
+{% if is_edit and talk == "on" %}
+<dialog class="modal" id="talk-qr" aria-labelledby="talk-qr-title">
+    <div class="modal-head">{% icon "message-circle" %}<h2 id="talk-qr-title">{{ account.name }} on Talk</h2>
+        <button type="button" class="btn btn-ghost btn-icon btn-sm" data-close-dialog aria-label="Close">{% icon "x" %}</button></div>
+    <div class="modal-content talk-qr">
+        <div id="talk-qr-code" data-link="{% url 'go_page' 'pesu' talk_id.code %}"></div>
+        <b>SYNC-{{ talk_id.shown_code }}</b>
+        <span class="small muted">Scan it with SyncUp, or any camera, to message them in Talk.</span>
+    </div>
+    <div class="modal-foot bordered">
+        <button type="button" class="btn" data-copy-target="#talk-link">{% icon "copy" %}Copy link</button>
+        <a class="btn btn-primary" href="{% url 'go_page' 'pesu' talk_id.code %}">{% icon "message-circle" %}Open in Talk</a>
+    </div>
+    <input type="hidden" id="talk-link">
+</dialog>
+{% endif %}
+{% endblock %}
+
+{% block script %}
+{% if is_edit and talk == "on" %}
+{% load static %}
+<script src="{% static 'js/vendor/qrcode.min.js' %}"></script>
+<script>
+(function () {
+    var box = document.getElementById("talk-qr-code"), link = new URL(box.dataset.link, location.href).href;
+    document.getElementById("talk-link").value = link;
+    if (typeof qrcode !== "function") return;
+    var qr = qrcode(0, "M");
+    qr.addData(link);
+    qr.make();
+    box.innerHTML = qr.createSvgTag({ cellSize: 4, margin: 0, scalable: true });
+    var svg = box.querySelector("svg");
+    svg.setAttribute("width", "208"); svg.setAttribute("height", "208");
+    svg.setAttribute("role", "img"); svg.setAttribute("aria-label", "QR code for their Talk ID");
+})();
+</script>
+{% endif %}
 {% endblock %}

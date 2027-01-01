@@ -6,7 +6,7 @@ from datetime import timedelta
 from django.utils import timezone
 
 from .cleanup import run_cleanup
-from .models import AppAccount, AppChatMessage, AppConfig, PeopleGroup, PesuChat, PesuGroupMessage, PesuMessage
+from .models import AppAccount, AppChatMessage, AppConfig, PeopleGroup, PesuChat, PesuGroupMessage, PesuMessage, PesuUser
 from .tests_pesu import PesuCase
 
 
@@ -44,6 +44,58 @@ class TwoDayRetentionTests(PesuCase):
         PesuChat.objects.filter(pk=self.chat_id).update(b_read=0)
         run_cleanup()
         self.assertTrue(PesuMessage.objects.filter(pk=unread.pk).exists())
+
+    def unread_after(self, days, read_days=2):
+        cfg = AppConfig.load()
+        cfg.cleanup_chat_days, cfg.cleanup_unread_chat_days = read_days, days
+        cfg.save()
+
+    def test_unread_ones_have_their_own_days(self):
+        """Settings → Data retention → Chat messages, not read yet (user, 1 Jan 2027)."""
+        self.unread_after(7)
+        read, old, newer = (PesuMessage.objects.create(chat_id=self.chat_id, sender=self.a, text=t) for t in ("read", "8 days", "6 days"))
+        for m, days in ((read, 3), (old, 8), (newer, 6)):
+            self.aged(PesuMessage, m, days)
+        PesuChat.objects.filter(pk=self.chat_id).update(b_read=read.pk)
+        run_cleanup()
+        left = set(PesuMessage.objects.filter(chat_id=self.chat_id).values_list("text", flat=True))
+        self.assertEqual(left & {"read", "8 days", "6 days"}, {"6 days"})
+
+    def test_unread_days_work_with_read_ones_kept_forever(self):
+        self.unread_after(1, read_days=0)
+        read, unread = (PesuMessage.objects.create(chat_id=self.chat_id, sender=self.a, text=t) for t in ("read", "unread"))
+        for m in (read, unread):
+            self.aged(PesuMessage, m, 30)
+        PesuChat.objects.filter(pk=self.chat_id).update(b_read=read.pk)
+        run_cleanup()
+        self.assertTrue(PesuMessage.objects.filter(pk=read.pk).exists())
+        self.assertFalse(PesuMessage.objects.filter(pk=unread.pk).exists())
+
+    def test_an_unanswered_request_keeps_its_message(self):
+        self.unread_after(1, read_days=1)
+        hc, c, _ = self.signed_in("Chitra")
+        PesuUser.objects.filter(pk=c.pk).update(requests_first=True)
+        chat = self.start_chat(self.ha, c, "hello").json()["chat"]
+        PesuMessage.objects.filter(chat_id=chat["id"]).update(created_at=timezone.now() - timedelta(days=5))
+        run_cleanup()
+        self.assertEqual([r["last"]["text"] for r in self.call("get", "pesu/chats", headers=hc).json()["requests"]], ["hello"])
+
+    def test_chat_with_admin_unread_ones_have_their_own_days(self):
+        person = AppAccount.objects.create(name="Kavi", email="kavi@example.org")
+        waiting = AppChatMessage.objects.create(account=person, sender="user", body="help")
+        self.aged(AppChatMessage, waiting, 5)
+        run_cleanup()
+        self.assertTrue(AppChatMessage.objects.filter(pk=waiting.pk).exists())  # 0 = kept until it's read
+        self.unread_after(4)
+        run_cleanup()
+        self.assertFalse(AppChatMessage.objects.filter(pk=waiting.pk).exists())
+
+    def test_the_policy_says_it_only_when_its_set(self):
+        for url in ("/privacy/", "/pesu/terms/"):
+            self.assertNotIn("not read yet", " ".join(self.client.get(url).content.decode().split()), url)
+        self.unread_after(7)
+        for url in ("/privacy/", "/pesu/terms/"):
+            self.assertIn("read yet are deleted 7 days after they're sent", " ".join(self.client.get(url).content.decode().split()), url)
 
     def test_group_chat_messages_older_than_2_days_go(self):
         group = PeopleGroup.objects.create(name="Family", owner=self.acc_a)

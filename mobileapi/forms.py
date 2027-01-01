@@ -176,6 +176,7 @@ class AppConfigForm(forms.ModelForm):
             "cron_dispatch_interval_minutes",
             "cleanup_log_days",
             "cleanup_chat_days",
+            "cleanup_unread_chat_days",
             "cleanup_inactive_device_days",
             "cleanup_done_reminder_days",
             "feature_flags",
