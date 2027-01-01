@@ -97,6 +97,11 @@
                     {{ form.cleanup_log_days }}
                     {% for e in form.cleanup_log_days.errors %}<span class="error">{% icon "circle-alert" "icon-sm" %}{{ e }}</span>{% endfor %}
                 </div>
+                <div class="field{% if form.cleanup_inactive_device_days.errors %} invalid{% endif %}">
+                    <label class="label" for="{{ form.cleanup_inactive_device_days.id_for_label }}">Inactive devices <span class="opt">days</span></label>
+                    {{ form.cleanup_inactive_device_days }}
+                    {% for e in form.cleanup_inactive_device_days.errors %}<span class="error">{% icon "circle-alert" "icon-sm" %}{{ e }}</span>{% endfor %}
+                </div>
                 <div class="field{% if form.cleanup_chat_days.errors %} invalid{% endif %}">
                     <label class="label" for="{{ form.cleanup_chat_days.id_for_label }}">Chat messages, read <span class="opt">days</span></label>
                     {{ form.cleanup_chat_days }}
@@ -108,11 +113,6 @@
                     {{ form.cleanup_unread_chat_days }}
                     {% for e in form.cleanup_unread_chat_days.errors %}<span class="error">{% icon "circle-alert" "icon-sm" %}{{ e }}</span>{% endfor %}
                     <span class="help">0 = keep until they're read. Talk and the chat with admin; a chat request nobody has answered keeps its message.</span>
-                </div>
-                <div class="field{% if form.cleanup_inactive_device_days.errors %} invalid{% endif %}">
-                    <label class="label" for="{{ form.cleanup_inactive_device_days.id_for_label }}">Inactive devices <span class="opt">days</span></label>
-                    {{ form.cleanup_inactive_device_days }}
-                    {% for e in form.cleanup_inactive_device_days.errors %}<span class="error">{% icon "circle-alert" "icon-sm" %}{{ e }}</span>{% endfor %}
                 </div>
                 <div class="field{% if form.cleanup_done_reminder_days.errors %} invalid{% endif %}">
                     <label class="label" for="{{ form.cleanup_done_reminder_days.id_for_label }}">Finished reminders <span class="opt">days</span></label>
