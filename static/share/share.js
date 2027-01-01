@@ -4,8 +4,9 @@
   "use strict";
   const root = document.getElementById("share");
   const APP = root.dataset.app, PLAY = root.dataset.play;
-  const BIG = 300 * 1024 * 1024;              // smaller files go straight to Downloads; bigger ones ask where
+  const BIG = 300 * 1024 * 1024;              // smaller files are kept aside until they're whole; bigger ones are written as they come
   const MEMORY = 1024 * 1024 * 1024;          // without any place to write, at most this
+  const AT_ONCE = 5;
   const ICON = {
     file: "M6 2a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6H6zm7 7V3.5L18.5 9H13z",
     up: "M5 20h14v-2H5v2zm0-10h4v6h6v-6h4l-7-7-7 7z", down: "M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z",
@@ -63,8 +64,10 @@
   const shown = (c) => "SYNC-" + c.slice(0, 3) + "-" + c.slice(3);
 
   // ------------------------------------------------------------------------------------------------ where files go
-  // 1. Files that aren't huge: kept aside by the browser, then saved to Downloads like any download, nothing to choose.
-  // 2. Big ones: straight into the place the person picks (Chrome, Edge). 3. No such thing (Firefox, Safari): like 1.
+  // Everything that comes saves itself into Downloads, like any download (user, 1 Jan 2027: "make it auto save").
+  // 1. Files that aren't huge: kept aside by the browser until they're whole, then saved.
+  // 2. Big ones: the browser's own download, written while they come (save-worker.js). 3. No such thing (Safari): like 1.
+  // Only when there's no room for that does a "Save" button ask for a place (Chrome, Edge).
   async function aside() {
     try { const d = await navigator.storage.getDirectory(); return await d.getDirectoryHandle("syncup-share", { create: true }); } catch (e) { return null; }
   }
@@ -87,7 +90,7 @@
           const w = await x.createWritable();
           return {
             write: (at, data) => w.write({ type: "write", position: at, data }),
-            close: async () => { await w.close(); download(await x.getFile(), f.name); setTimeout(() => dir.removeEntry(n).catch(() => { }), 10 * 60000); },
+            close: async () => { await w.close(); download(await x.getFile(), f.name); setTimeout(() => dir.removeEntry(n).catch(() => { }), Math.max(10 * 60000, f.size / 20000)); },
             abort: async () => { await w.abort().catch(() => { }); dir.removeEntry(n).catch(() => { }); },
           };
         }
@@ -101,6 +104,43 @@
       abort: () => parts.clear(),
     };
   }
+  let worker = null;   // (a promise of) the save worker, or null where there's no such thing
+  function saver() {
+    return worker || (worker = (async () => {
+      if (!navigator.serviceWorker || !window.TransformStream) return null;
+      const { readable } = new TransformStream(); new MessageChannel().port1.postMessage(readable, [readable]);   // (Safari can't)
+      const r = await navigator.serviceWorker.register("/share/save-worker.js");
+      const w = r.active || r.installing || r.waiting;
+      if (w.state !== "activated") await new Promise((ok, no) => { w.addEventListener("statechange", () => { if (w.state === "activated") ok(); else if (w.state === "redundant") no(new Error("worker")); }); setTimeout(() => no(new Error("worker")), 8000); });
+      return r;
+    })().catch((e) => { console.warn("save worker", e); return null; }));
+  }
+  /** A big file as the browser's own download; null when this browser can't. Pieces come in any order, it takes them in turn. */
+  async function stream(f) {
+    const r = await saver();
+    if (!r || !r.active) return null;
+    const id = SyncRtc.id(20), pipe = new TransformStream(), out = pipe.writable.getWriter(), talk = new MessageChannel();
+    out.closed.catch(() => { });
+    const ready = new Promise((ok, no) => { talk.port1.onmessage = ok; setTimeout(() => no(new Error("The browser didn't start the download.")), 8000); });
+    r.active.postMessage({ t: "file", id, name: safe(f.name), size: f.size, stream: pipe.readable }, [pipe.readable, talk.port2]);
+    await ready;
+    const frame = h("iframe", { src: "/share/save/" + id, hidden: "" });
+    document.body.append(frame);
+    const stay = setInterval(() => r.active && r.active.postMessage({ t: "stay" }), 8000);
+    const over = () => { clearInterval(stay); setTimeout(() => frame.remove(), 5000); };
+    const early = new Map(); let at = 0;
+    return {
+      /** Where it has got to: what comes may be only so far ahead of it. */
+      at: () => at,
+      write: async (from, data) => {
+        early.set(from, data);
+        for (let d; (d = early.get(at));) { early.delete(at); at += d.length; await out.write(d); }
+      },
+      close: async () => { await out.close(); over(); },
+      abort: async () => { early.clear(); over(); await out.abort().catch(() => { }); },
+    };
+  }
+  const place = async (f) => (f.size > SyncUpShare.big && await stream(f).catch((e) => console.warn("download", e))) || toDownloads(f);
   async function into(handle, dir) {
     const w = await handle.createWritable();
     return { write: (at, data) => w.write({ type: "write", position: at, data }), close: () => w.close(), abort: async () => { await w.abort().catch(() => { }); if (dir) dir.removeEntry(handle.name).catch(() => { }); } };
@@ -113,6 +153,19 @@
       try { await dir.getFileHandle(n); } catch (e) { if (e.name === "NotFoundError") return dir.getFileHandle(n, { create: true }); throw e; }
     }
   }
+  /** What came saves itself, once: too big for the relay waits for a direct connection, no room for it asks for a place.
+   *  A few at a time: hundreds of photos don't start hundreds of downloads at once (the next ones follow as it draws). */
+  async function auto() {
+    const s = S;
+    if (!s || !s.way || s.state !== "on" || !SyncUpShare.auto) return;
+    let going = s.in.filter((f) => f.state === "saving" || f.state === "waiting" || f.placing).length;
+    for (const f of s.in) {
+      if (going >= AT_ONCE) break;
+      if (f.state !== "offered" || f.tried || f.size > s.mayCome()) continue;
+      f.tried = f.placing = true; going++;
+      place(f).then((to) => s.take(f, to)).catch((e) => { console.warn("save", e); f.place = true; }).finally(() => { f.placing = false; soon(); });
+    }
+  }
   async function save(list) {
     const ok = list.filter((f) => {
       if (f.size <= S.mayCome()) return true;
@@ -120,14 +173,14 @@
       return false;
     });
     if (!ok.length) return;
-    const big = ok.some((f) => f.size > BIG);
+    const big = ok.some((f) => f.place);
     try {
       if (big && ok.length > 1 && window.showDirectoryPicker) {
         const dir = await showDirectoryPicker({ id: "syncup-share", mode: "readwrite", startIn: "downloads" });
         for (const f of ok) S.take(f, await into(await free(dir, safe(f.name)), dir));
       } else if (big && window.showSaveFilePicker) {
         for (const f of ok) S.take(f, await into(await showSaveFilePicker({ id: "syncup-share", suggestedName: safe(f.name), startIn: "downloads" })));
-      } else for (const f of ok) S.take(f, await toDownloads(f));
+      } else for (const f of ok) S.take(f, await place(f));
     } catch (e) { if (e.name !== "AbortError") toast(e.message || "It couldn't be saved."); }
   }
 
@@ -148,10 +201,20 @@
       await live.ready();
       const there = await live.who("room:p2p-" + code);
       if (mine && code === mine.code) throw new Error("That's this device's own code. Type it on the other one.");
-      if (!there.length) { found = await api("drop/" + code); return; }
+      if (!there.length) { found = await api("drop/" + code); left(found); return; }
       if (mine) { mine.leave(); mine = null; }
       S = SyncP2P.session({ live, code, host: false, name: myName(), on: (s) => changed(s) });
     } catch (e) { problem = e.message; } finally { looking = false; draw(); }
+  }
+  /** A file somebody left with a code (SyncUp Share, "Not there right now?"): saves itself too. */
+  async function left(d) {
+    d.going = true;
+    try {
+      const r = await fetch(d.url);
+      if (!r.ok) throw new Error(r.status);
+      download(await r.blob(), safe(d.name)); d.saved = true;
+    } catch (e) { console.warn("left file", e); }   // (the Download button is there for it)
+    d.going = false; draw();
   }
   function changed(s) {
     if (s === mine && s.state === "connecting") { S = s; mine = null; }
@@ -185,7 +248,7 @@
           h("p", { text: "Any size, straight from one to the other. Nothing is uploaded or kept in between." })),
         h("div", { class: "two" },
           h("section", { class: "card" }, h("h2", { text: PHONE ? "Connect another device" : "Connect your phone" }), canvas, parts.code,
-            h("ol", null, h("li", null, PHONE ? "On the other phone, open SyncUp and go to " : "On the phone, open SyncUp and go to ", h("b", { text: "SyncUp Share" }), ", then ", h("b", { text: "Computer" }), "."),
+            h("ol", null, h("li", null, PHONE ? "On the other phone, open SyncUp and go to " : "On the phone, open SyncUp and go to ", h("b", { text: "SyncUp Share" }), ", then ", h("b", { text: "Phone or computer" }), "."),
               h("li", { text: "Scan this, or type the code." }), h("li", { text: "Press Allow here." }))),
           h("section", { class: "card" }, h("h2", { text: "Have a code?" }), h("p", { text: "Type the code the other device shows. The letters after SYNC." }),
             boxes((c) => join(c)), parts.note, parts.found,
@@ -216,8 +279,8 @@
     start() {
       if (mine && parts.drawn !== mine.code) { parts.drawn = mine.code; SyncQR.draw(parts.canvas, location.origin + "/share/" + mine.code + "/"); parts.code.replaceChildren(sync(), h("span", { class: "code" }, ...letters(mine.code))); }
       parts.note.textContent = looking ? "Looking…" : problem; parts.note.classList.toggle("quiet", looking);
-      parts.found.replaceChildren(...(found ? [h("div", { class: "row" }, svg(ICON.file, "ic"), h("div", { class: "what" }, h("b", { text: found.name }), h("span", { text: size(found.size) })),
-        h("a", { class: "btn", href: found.url, rel: "noopener" }, svg(ICON.down), "Download"))] : []));
+      parts.found.replaceChildren(...(found ? [h("div", { class: "row" }, svg(ICON.file, "ic"), h("div", { class: "what" }, h("b", { text: found.name }), h("span", { text: size(found.size) + (found.going ? " · Saving…" : found.saved ? " · Saved to Downloads" : "") })),
+        found.going ? null : found.saved ? svg(ICON.ok, "ok") : h("a", { class: "btn", href: found.url, rel: "noopener" }, svg(ICON.down), "Download"))] : []));
     },
     ask() {
       const go = S.state === "asking";
@@ -234,10 +297,11 @@
       parts.lost.textContent = gone ? S.why : lost ? "The connection was lost. Keep both open: it carries on by itself when it's back." : "";
       parts.lost.classList.toggle("hidden", !gone && !lost);
       parts.drop.disabled = gone;
-      const ins = S.in, outs = S.out, offered = ins.filter((f) => f.state === "offered" || f.state === "stopped" || f.state === "failed");
+      const ins = S.in, outs = S.out, offered = ins.filter((f) => f.place && f.state === "offered" || f.state === "stopped" || f.state === "failed");
       parts.inHead.replaceChildren(...(ins.length ? [h("h2", { text: "From " + S.peer.name }), rate(S.getRate, ins, "saving"), !gone && offered.length > 1 ? btn("Save all", () => save(offered), "", "down") : null].filter(Boolean) : []));
       parts.outHead.replaceChildren(...(outs.length ? [h("h2", { text: "To " + S.peer.name }), rate(S.sendRate, outs, "sending")].filter(Boolean) : []));
       rows(parts.ins, ins, true, gone); rows(parts.outs, outs, false, gone);
+      auto();
     },
   };
   function rate(r, list, state) {
@@ -260,14 +324,14 @@
       r.bar.style.width = (part * 100).toFixed(2) + "%";
       r.el.classList.toggle("going", going);
       r.sub.textContent = going ? size(f.got) + " of " + size(f.size) + " · " + (incoming && S.paused ? "paused: put both on the same Wi-Fi" : Math.floor(part * 100) + "%")
-        : size(f.size) + ({ done: incoming ? " · Saved" : " · Sent", waiting: " · Waiting", stopped: " · Stopped", failed: " · " + (f.why || "Didn't work"), offered: incoming ? "" : " · Waiting for them to save it" }[f.state] || "");
+        : size(f.size) + ({ done: incoming ? " · Saved to Downloads" : " · Sent", waiting: " · Waiting", stopped: " · Stopped", failed: " · " + (f.why || "Didn't work"), offered: !incoming ? " · Waiting" : f.place ? " · Too big to save by itself here. Press Save and choose where." : f.size > S.mayCome() ? " · Too big for SyncUp's relay (up to " + size(S.relayMax) + "). Put both on the same Wi-Fi and it comes by itself." : " · Waiting" }[f.state] || "");
       r.sub.classList.toggle("bad", f.state === "failed");
-      const now = f.state + gone;
+      const now = f.state + gone + !!f.place;
       if (r.state !== now) {
         r.state = now;
         const round = (d, t, go) => h("button", { class: "round", type: "button", title: t, "aria-label": t, onclick: go }, svg(ICON[d]));
         r.act.replaceChildren(...(f.state === "done" ? [svg(ICON.ok, "ok")] : gone ? [] : incoming
-          ? f.state === "saving" || f.state === "waiting" ? [round("close", "Stop", () => S.stop(f))] : [btn("Save", () => save([f]), "tonal")]
+          ? f.state === "saving" || f.state === "waiting" ? [round("close", "Stop", () => S.stop(f))] : f.state === "offered" && !f.place ? [] : [btn("Save", () => save([f]), "tonal")]
           : [round("close", "Take it off the list", () => S.remove(f))]));
       }
     });
@@ -336,5 +400,5 @@
   root.replaceChildren(top, main);
   if (APP) root.prepend(h("div", { class: "app" }, h("span", { text: "On this phone? SyncUp does this better." }), h("a", { class: "btn", href: APP, text: "Open in SyncUp" })));
   if (live) { wait(); if (root.dataset.code) join(root.dataset.code); else if (root.dataset.bad === "1") { problem = "That isn't a SyncUp code. Codes have 6 letters and numbers."; draw(); } } else draw();
-  window.SyncUpShare = { get s() { return S; }, get mine() { return mine; }, save };   // (for tests)
+  window.SyncUpShare = { get s() { return S; }, get mine() { return mine; }, save, auto: true, big: BIG };   // (for tests)
 })();

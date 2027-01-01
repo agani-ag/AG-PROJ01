@@ -15,12 +15,13 @@ window.SyncRtc = (function () {
     return Array.from(a, (b) => (b % 36).toString(36)).join("");
   }
 
-  /** [live]: the ticket answer {url, ticket}. Always resolves: without the relay, STUN alone. */
-  function ice(live) {
+  /** [live]: the ticket answer {url, ticket}. Always resolves: without the relay (asked twice), STUN alone. */
+  const ice = async (live) => (await ask(live)) || (await ask(live)) || STUN;
+  function ask(live) {
     const base = live.url.replace(/^ws/, "http").replace(/\/live$/, "");
     const stop = new AbortController(), t = setTimeout(() => stop.abort(), 6000);
     return fetch(base + "/ice?ticket=" + encodeURIComponent(live.ticket), { signal: stop.signal })
-      .then((r) => (r.ok ? r.json() : STUN)).then((d) => (d.iceServers ? d : STUN), () => STUN)
+      .then((r) => (r.ok ? r.json() : null)).then((d) => (d && d.iceServers ? d : null), () => null)
       .finally(() => clearTimeout(t));
   }
 

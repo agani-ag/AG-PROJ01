@@ -22,7 +22,7 @@
 window.SyncP2P = (function () {
   "use strict";
   const CHUNK = 60 * 1024, HEAD = 12, WANT = 2 * 1024 * 1024, WINDOW = 16 * 1024 * 1024, READ = CHUNK * 64;
-  const LANES = 3, HIGH = 1024 * 1024, LOW = 256 * 1024, AT_ONCE = 3, UNWRITTEN = 48 * 1024 * 1024;
+  const LANES = 3, HIGH = 1024 * 1024, LOW = 256 * 1024, AT_ONCE = 3, UNWRITTEN = 48 * 1024 * 1024, AHEAD = 64 * 1024 * 1024;
   const RELAY_MAX = 50 * 1024 * 1024;         // through the relay only this much in one connection (or what /ice says)
   const TRY_MS = 15 * 60 * 1000;              // a lost connection is looked for this long
   const FIRST_MS = 60 * 1000;                 // the first one
@@ -381,7 +381,9 @@ window.SyncP2P = (function () {
         if (f.state === "waiting" && active < AT_ONCE && asked < WINDOW) { f.state = "saving"; active++; awake(true); if (f.size === 0) finish(f); }
         if (f.state !== "saving") continue;
         if (f.next < f.size && asked >= mayCome()) { S.paused = mayCome() <= 0; continue; }   // (the last pieces asked for still come)
-        while (f.next < f.size && asked < Math.min(WINDOW, mayCome()) && unwritten < UNWRITTEN) {
+        // A place that takes the file only in turn (an ordinary download): not too far ahead of it.
+        const edge = f.save.at ? f.save.at() + AHEAD : Infinity;
+        while (f.next < f.size && f.next < edge && asked < Math.min(WINDOW, mayCome()) && unwritten < UNWRITTEN) {
           const len = Math.min(WANT, f.size - f.next);
           f.wants.set(f.next, { from: f.next, len, buf: null, seen: new Uint8Array(Math.ceil(len / CHUNK)), n: 0 });
           tell({ t: "want", id: f.id, from: f.next, len });

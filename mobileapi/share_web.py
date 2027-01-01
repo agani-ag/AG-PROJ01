@@ -2,6 +2,8 @@
 SyncUp (or another browser). "Mobile will send the files and in the web /share can pick the files."
 
   GET  share, share/, share/<code>/     the page (static/share: p2p.js, share.js); a code in the address joins it
+  GET  share/save-worker.js             the page's helper that saves big files as ordinary downloads (its address decides
+                                        what it may do: /share/ only)
   POST share/api/ticket                 a ticket for the relay, only for "room:p2p-*" rooms
   GET  share/api/drop/<code>            a file the app put up "with a code" (drops.py): its name, size and link
 
@@ -12,7 +14,8 @@ import re
 import secrets
 
 from django.conf import settings
-from django.http import JsonResponse
+from django.contrib.staticfiles import finders
+from django.http import HttpResponse, JsonResponse
 from django.shortcuts import render
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
@@ -37,6 +40,12 @@ def page(request, code=""):
         "code": clean, "bad": bool(code) and not clean, "on": live.configured(),
         "app_url": f"syncup://p2p/{clean}" if clean and android else "",
         "play_url": "https://play.google.com/store/apps/details?id=com.agani.syncup"})
+
+
+@require_GET
+def save_worker(request):
+    with open(finders.find("share/save-worker.js"), "rb") as f:
+        return HttpResponse(f.read(), content_type="text/javascript; charset=utf-8", headers={"Cache-Control": "no-cache"})
 
 
 @csrf_exempt

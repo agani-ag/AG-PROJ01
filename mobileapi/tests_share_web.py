@@ -107,6 +107,19 @@ class WaitingFileTests(ShareWebCase):
             self.assertEqual(self.client.get("/share/api/drop/ABC234").status_code, 429)
 
 
+class SaveWorkerTests(ShareWebCase):
+    def test_the_helper_is_served_under_share(self):
+        """Its address decides what it may do: only /share/…, where big files become ordinary downloads."""
+        r = self.client.get("/share/save-worker.js")
+        self.assertEqual(r.status_code, 200)
+        self.assertTrue(r["Content-Type"].startswith("text/javascript"))
+        self.assertEqual(r["Cache-Control"], "no-cache")
+        self.assertIn(b"Content-Disposition", r.content)
+
+    def test_without_the_helper_that_address_gives_nothing(self):
+        self.assertEqual(self.client.get("/share/save/abc123").status_code, 404)
+
+
 class FrontPageTests(ShareWebCase):
     """The site's front page leads to Talk and Share (menu, buttons, footer), each only while it works."""
     TALK, SHARE = 'href="/talk"', 'href="/share"'

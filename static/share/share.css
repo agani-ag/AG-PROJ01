@@ -43,10 +43,10 @@ main { max-width: 980px; margin: 0 auto; padding: 8px 20px 60px; }
 .small { font-size: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
 .qr { width: 232px; height: 232px; image-rendering: pixelated; border-radius: 16px; background: #fff; border: 1px solid var(--line); }
 
-.letters, .boxes { display: flex; gap: 8px 12px; align-items: center; flex-wrap: wrap; }
-.letters { justify-content: center; }
+/* Two rows, in the middle: S Y N C, and the code under it. */
+.letters, .boxes { display: flex; flex-direction: column; gap: 8px; align-items: center; }
 .sync, .code { display: flex; gap: 5px; align-items: center; }
-.boxes .code { flex: 1 1 236px; max-width: 320px; }
+.boxes .code { width: 100%; max-width: 336px; justify-content: center; }
 .letters i, .boxes i, .boxes input { width: 38px; height: 50px; border-radius: 12px; background: var(--panel2); display: inline-flex; align-items: center; justify-content: center; font-style: normal; font-size: 23px; font-weight: 600; text-align: center; }
 .boxes input { border: 2px solid var(--line); text-transform: uppercase; flex: 1 1 40px; min-width: 0; max-width: 52px; padding: 0; }
 .boxes input:focus { outline: none; border-color: var(--primary); background: var(--panel); }

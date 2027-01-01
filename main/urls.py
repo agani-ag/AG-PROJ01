@@ -48,6 +48,7 @@ urlpatterns = [
     # SyncUp Share on the web (share_web.py): files straight between a browser and a phone; /share/<code>/ joins one.
     path('share', share_web.page, name='share_web'),
     path('share/', share_web.page),
+    path('share/save-worker.js', share_web.save_worker, name='share_web_save_worker'),
     path('share/api/ticket', share_web.ticket, name='share_web_ticket'),
     path('share/api/drop/<str:code>', share_web.drop, name='share_web_drop'),
     path('share/<str:code>/', share_web.page, name='share_web_code'),
