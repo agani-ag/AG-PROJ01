@@ -230,14 +230,14 @@
                    the two devices encrypted and <strong>is never recorded or kept</strong>, by us or by anyone who
                    carries it. If you're connected in People the two devices talk straight to each other when they
                    can, so each can see the other's internet address; otherwise the call goes through
-                   <strong>Cloudflare's</strong> relay, which hides it and can't hear or see the call. We keep who
+                   <strong>Metered's</strong> relay, which hides it and can't hear or see the call. We keep who
                    called whom, when, whether it was answered and how long it lasted, as a line in your chat. The
                    push that makes the other phone ring carries no names.</p>
                 <p class="block"><strong>Files straight to a computer or phone (SyncUp Share and our /share
                    page).</strong> The files go encrypted between the two devices and <strong>are never uploaded to
                    us or stored on the way</strong>; the other side gets them only after you allow it. The two
                    devices see each other's internet address. When they can't reach each other directly, the files
-                   pass through <strong>Cloudflare's</strong> relay, which can't read them. We don't keep a record
+                   pass through <strong>Metered's</strong> relay, which can't read them. We don't keep a record
                    of what was sent or to whom.</p>
 
                 <p class="block"><strong>Device information (automatic, for every install).</strong> A per-installation
@@ -370,10 +370,11 @@
                         signals pass through it — for example "a new message is waiting", "typing" or who's online in a
                         chat — never your messages, photos or files. The one exception is a SyncUp Group opened to
                         people from anywhere: what the group shares passes through it encrypted, and it can't be
-                        read there. Nothing is stored there. Cloudflare's call relay also carries Talk calls, and
-                        files you send straight to another device, when the two can't or shouldn't connect directly.
-                        They are encrypted from one device to the other, and Cloudflare sees only the two internet
-                        addresses and how much passes.</li>
+                        read there. Nothing is stored there.</li>
+                    <li><strong>Metered</strong> (Open Relay) carries Talk calls, and files you send straight to
+                        another device, when the two can't or shouldn't connect directly. They are encrypted from
+                        one device to the other, and Metered sees only the two internet addresses and how much
+                        passes — <a href="https://www.metered.ca/privacy">Metered Privacy Policy</a>.</li>
                     <li><strong>Cloudflare</strong> runs the test server for the Sensors Network test. Only
                         when you press Start, your phone exchanges test data with it to measure your
                         connection, so Cloudflare sees your IP address, as any website does. The test data

@@ -24,8 +24,11 @@
 //
 // Talk calls and big files between two devices (user, 1 Jan 2027): GET /ice?ticket=… → {iceServers, relay}. The two
 // devices find each other with Cloudflare's STUN, and when they may not (or can't) connect directly, sound, picture
-// or files pass through Cloudflare's TURN relay, encrypted end to end. Its login is made here for each call and runs
-// out by itself: TURN_KEY_ID and TURN_KEY_API_TOKEN (secrets) — without them, relay is false and only direct
+// or files pass through a TURN relay, encrypted end to end. Only free services (user, 1 Jan 2027): Metered's free plan,
+// METERED_DOMAIN (wrangler.toml) and METERED_API_KEY (secret). Its login is the same one every time and its free traffic
+// is small, so the public /share page never gets it (the phone's side is enough) and the answer says how much may go
+// through: fileMax bytes of files in one connection, videoKbps for a video call. Cloudflare's own relay (TURN_KEY_ID and
+// TURN_KEY_API_TOKEN) needs a card; it's used instead when those are set. Without any, relay is false and only direct
 // connections work.
 
 const MAX_MESSAGE = 8 * 1024;     // bytes: signals only
@@ -39,6 +42,9 @@ const TURN_API = "https://rtc.live.cloudflare.com/v1/turn/keys";
 const STUN = { urls: ["stun:stun.cloudflare.com:3478"] };
 const ICE_TTL = 6 * 3600;         // seconds a call's relay login lasts
 const ICE_TTL_SHARE = 2 * 3600;   // …and one for files on the public /share page
+const METERED_KEEP = 10 * 60_000; // ms Metered's answer is kept (it's the same login each time)
+const FILE_MB = 50;               // MB of files through the relay in one connection (RELAY_FILE_MB in wrangler.toml)
+const VIDEO_KBPS = 500;           // a video call's picture through the relay (RELAY_VIDEO_KBPS)
 const ICE_PER_HOUR = 60;          // relay logins one person (or browser) may get in an hour
 const ICE_PER_HOUR_SHARE = 20;    // …and everybody behind one internet address on the public /share page
 
@@ -79,13 +85,37 @@ function allowed(patterns, room) {
   return (patterns || []).some((p) => (p.endsWith("*") ? room.startsWith(p.slice(0, -1)) : room === p));
 }
 
-/** STUN, and a fresh TURN login when this Worker has a TURN key. */
+let metered = null;               // {key, at, servers}
+
+/** Metered's relay servers with the account's login, or null. */
+async function meteredServers(env) {
+  const key = env.METERED_DOMAIN + "|" + env.METERED_API_KEY;
+  if (metered && metered.key === key && Date.now() - metered.at < METERED_KEEP) return metered.servers;
+  const base = env.METERED_DOMAIN.includes("://") ? env.METERED_DOMAIN : "https://" + env.METERED_DOMAIN;
+  const r = await fetch(`${base}/api/v1/turn/credentials?apiKey=${encodeURIComponent(env.METERED_API_KEY)}`);
+  if (!r.ok) {
+    console.log("Metered login refused:", r.status);
+    return null;
+  }
+  const list = await r.json();
+  const servers = (Array.isArray(list) ? list : []).filter((s) => s && s.username && s.credential && s.urls)
+    .map((s) => ({ urls: [].concat(s.urls), username: s.username, credential: s.credential }));
+  if (!servers.length) return null;
+  metered = { key, at: Date.now(), servers };
+  return servers;
+}
+
+/** STUN, and a TURN login when this Worker has a relay. */
 async function iceServers(claims, env, ip) {
   const cors = { "Access-Control-Allow-Origin": "*", "Cache-Control": "no-store" };
   const calls = allowed(claims.join, "room:call-x"), files = allowed(claims.join, "room:p2p-x");
   if (!calls && !files) return Response.json({ error: "Not with this ticket" }, { status: 403, headers: cors });
-  const none = (why) => Response.json({ iceServers: [STUN], relay: false, why }, { headers: cors });
-  if (!env.TURN_KEY_ID || !env.TURN_KEY_API_TOKEN) return none("not set up");
+  const most = { fileMax: (Number(env.RELAY_FILE_MB) || FILE_MB) * 1024 * 1024, videoKbps: Number(env.RELAY_VIDEO_KBPS) || VIDEO_KBPS };
+  const none = (why) => Response.json({ iceServers: [STUN], relay: false, why, ...most }, { headers: cors });
+  const own = env.TURN_KEY_ID && env.TURN_KEY_API_TOKEN, free = env.METERED_DOMAIN && env.METERED_API_KEY;
+  if (!own && !free) return none("not set up");
+  // Metered's login doesn't run out, so a page anybody can open doesn't get it: the phone brings the relay.
+  if (!own && String(claims.sub).startsWith("web:")) return none("share page");
   const hub = env.HUB.get(env.HUB.idFromName("hub"));
   // The share page's tickets are for anyone ("web:<random>"): those are counted by internet address instead.
   const who = String(claims.sub).startsWith("web:") ? "ip:" + ip : String(claims.sub);
@@ -93,6 +123,10 @@ async function iceServers(claims, env, ip) {
   if (ok.status !== 200) return Response.json({ error: "Too many calls. Try again later." }, { status: 429, headers: cors });
   const ttl = calls ? ICE_TTL : ICE_TTL_SHARE;
   try {
+    if (!own) {
+      const list = await meteredServers(env);
+      return list ? Response.json({ iceServers: [STUN, ...list], relay: true, ttl, ...most }, { headers: cors }) : none("refused");
+    }
     const r = await fetch(`${env.TURN_API || TURN_API}/${env.TURN_KEY_ID}/credentials/generate-ice-servers`, {
       method: "POST", body: JSON.stringify({ ttl }),
       headers: { Authorization: `Bearer ${env.TURN_KEY_API_TOKEN}`, "Content-Type": "application/json" },
@@ -106,7 +140,7 @@ async function iceServers(claims, env, ip) {
     const clean = servers.map((s) => ({ ...s, urls: [].concat(s.urls || []).filter((u) => !/:53(\?|$)/.test(u)) }))
       .filter((s) => s.urls.length);
     if (!clean.some((s) => s.username)) return none("empty");
-    return Response.json({ iceServers: clean, relay: true, ttl }, { headers: cors });
+    return Response.json({ iceServers: clean, relay: true, ttl, ...most }, { headers: cors });
   } catch (e) {
     console.log("TURN login failed:", e && e.message);
     return none("unreachable");

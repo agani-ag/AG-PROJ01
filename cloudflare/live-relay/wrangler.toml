@@ -3,6 +3,13 @@ name = "syncup-live"
 main = "worker.js"
 compatibility_date = "2025-09-01"
 
+# The free call relay (README: "The call relay"). Its key is a secret: npx wrangler secret put METERED_API_KEY
+# RELAY_FILE_MB: files through the relay in one connection; RELAY_VIDEO_KBPS: a video call's picture through it.
+[vars]
+METERED_DOMAIN = "suryasr.metered.live"
+RELAY_FILE_MB = "50"
+RELAY_VIDEO_KBPS = "500"
+
 [[durable_objects.bindings]]
 name = "HUB"
 class_name = "Hub"

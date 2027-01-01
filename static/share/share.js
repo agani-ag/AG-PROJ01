@@ -34,7 +34,7 @@
     if (n < 1024) return n + " bytes";
     const u = ["KB", "MB", "GB", "TB"]; let k = -1;
     do { n /= 1024; k++; } while (n >= 1023.5 && k < u.length - 1);
-    return (n >= 100 || k === 0 ? Math.round(n) : n.toFixed(1)) + " " + u[k];
+    return (n >= 100 || k === 0 ? Math.round(n) : n.toFixed(1).replace(".0", "")) + " " + u[k];
   }
   function span(s) {
     if (!isFinite(s)) return "";
@@ -115,8 +115,8 @@
   }
   async function save(list) {
     const ok = list.filter((f) => {
-      if (!(S.way && S.way.relay) || f.size <= S.relayMax) return true;
-      toast(f.name + " is too big for this connection. It goes through SyncUp's relay, which takes files up to 1 GB. Put both devices on the same Wi-Fi for bigger ones.");
+      if (f.size <= S.mayCome()) return true;
+      toast(f.name + " is too big for this connection. It goes through SyncUp's relay, which takes up to " + size(S.relayMax) + ". Put both devices on the same Wi-Fi: then any size works.");
       return false;
     });
     if (!ok.length) return;
@@ -229,7 +229,7 @@
     on() {
       const gone = S.state === "over", lost = S.state === "lost", w = S.way;
       parts.who.replaceChildren(svg(ICON[S.peer.dev], "ic"), h("div", { class: "what" }, h("b", { text: S.peer.name }),
-        h("span", { text: gone ? "Disconnected" : lost ? "Connection lost" : w ? (w.relay ? "Connected through SyncUp's relay · files up to 1 GB" : w.near ? "Connected directly · same network" : "Connected directly") : "Connected" })),
+        h("span", { text: gone ? "Disconnected" : lost ? "Connection lost" : w ? (w.relay ? "Connected through SyncUp's relay · up to " + size(S.relayMax) : w.near ? "Connected directly · same network" : "Connected directly") : "Connected" })),
         gone ? btn("Connect again", again) : btn("Disconnect", () => { if (!S.busy() || confirm("Files are still going. Disconnect anyway?")) again(); }, "ghost"));
       parts.lost.textContent = gone ? S.why : lost ? "The connection was lost. Keep both open: it carries on by itself when it's back." : "";
       parts.lost.classList.toggle("hidden", !gone && !lost);
@@ -259,7 +259,7 @@
       const part = f.size ? f.got / f.size : 0, going = f.state === "saving" || f.state === "sending";
       r.bar.style.width = (part * 100).toFixed(2) + "%";
       r.el.classList.toggle("going", going);
-      r.sub.textContent = going ? size(f.got) + " of " + size(f.size) + " · " + Math.floor(part * 100) + "%"
+      r.sub.textContent = going ? size(f.got) + " of " + size(f.size) + " · " + (incoming && S.paused ? "paused: put both on the same Wi-Fi" : Math.floor(part * 100) + "%")
         : size(f.size) + ({ done: incoming ? " · Saved" : " · Sent", waiting: " · Waiting", stopped: " · Stopped", failed: " · " + (f.why || "Didn't work"), offered: incoming ? "" : " · Waiting for them to save it" }[f.state] || "");
       r.sub.classList.toggle("bad", f.state === "failed");
       const now = f.state + gone;

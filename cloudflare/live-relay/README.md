@@ -11,8 +11,8 @@ pass through it encrypted by the phones: the relay only sees sealed pieces and k
 send straight to each other instead.
 
 **Talk calls and big files** (1 Jan 2027): two devices find each other through `/live` and then talk to each other
-directly. `GET /ice?ticket=…` gives them Cloudflare's STUN address and, when a TURN key is set (below), a login for
-Cloudflare's call relay that runs out by itself.
+directly. `GET /ice?ticket=…` gives them Cloudflare's STUN address (free) and, when a call relay is set up (below), a
+login for it.
 
 - `worker.js` — the Worker and its two Durable Objects (`Hub`, and `GroupRoom` for groups).
 - `wrangler.toml` — its settings (free plan: SQLite Durable Object).
@@ -52,27 +52,33 @@ To switch it off, remove the two lines from `.env` and reload — the app goes b
 
 ## The call relay (TURN), once
 
-Calls between people who aren't connected in People go only through Cloudflare's call relay (Realtime TURN), so nobody
-sees the other's internet address. It also helps when two networks can't connect directly. Without it, those calls
-say that the relay isn't switched on.
+Calls between people who aren't connected in People go only through a call relay, so nobody sees the other's internet
+address. It also helps when two networks can't connect directly. Without it, those calls say that the relay isn't
+switched on.
 
-1. Cloudflare dashboard → **Realtime** → **TURN Server** → **Create**; name it `syncup`. It shows a **Turn Token ID** and an
-   **API token** (the API token only once).
-2. In this folder (PowerShell: `npx.cmd` instead of `npx`):
+It's **Metered's free plan** (no card). `METERED_DOMAIN` is in `wrangler.toml`; the key is a secret. In this folder
+(PowerShell: `npx.cmd` instead of `npx`):
 
-   ```bash
-   npx wrangler@4 secret put TURN_KEY_ID          # paste the Turn Token ID
-   npx wrangler@4 secret put TURN_KEY_API_TOKEN   # paste the API token
-   npx wrangler@4 deploy
-   ```
+```bash
+npx wrangler@4 secret put METERED_API_KEY      # paste METERED_API_KEY from the backend's .env
+npx wrangler@4 deploy
+```
 
-The first 1,000 GB a month are free, then about $0.05 a GB. A voice call through the relay uses about 60 MB an hour, a
-video call about 1 GB an hour. To switch it off: `npx wrangler@4 secret delete TURN_KEY_ID`.
+Its free traffic is limited, and when it's used up those calls don't connect until the next month (nothing is billed).
+See the plan's limit and the use at dashboard.metered.ca. Metered counts what goes in and what comes out, so these are
+rough: a voice call through the relay about 0.2 GB an hour, a video call about 2 GB an hour. Direct calls (people
+connected in People, when their networks allow it) use none of it. To keep it small:
 
-Files sent straight between a phone and a computer (SyncUp Share → Computer, the `/share` page) use it too, but only when
-the two can't reach each other directly, and then only files up to 1 GB. `/share` is open to anybody, so its relay logins
-are limited to 20 an hour for each internet address and last two hours. Have a look at the use in Cloudflare's dashboard
-(Realtime → TURN Server) now and then.
+- a video call's picture through the relay is lighter: `RELAY_VIDEO_KBPS` in `wrangler.toml`;
+- files straight between two devices (SyncUp Share → Computer, `/share`) go direct; through the relay only
+  `RELAY_FILE_MB` in one connection, and the rest waits for a direct one;
+- `/share` is open to anybody, so it never gets Metered's login: only the phone's side brings the relay.
+
+Changing those two numbers needs only `npx wrangler@4 deploy`, no app update. To switch the relay off:
+`npx wrangler@4 secret delete METERED_API_KEY`.
+
+Cloudflare's own relay (Realtime TURN, 1,000 GB a month free) needs a payment card. If that's ever wanted: create a TURN
+key there and set `TURN_KEY_ID` and `TURN_KEY_API_TOKEN` as secrets; it's then used instead of Metered.
 
 ## Limits (free plan)
 

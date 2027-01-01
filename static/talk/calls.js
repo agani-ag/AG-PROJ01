@@ -73,6 +73,7 @@ window.TalkCalls = function (host) {
   async function connect(c) {
     const ice = await c.ice;
     if (c.over || c.pc) return;
+    c.kbps = ice.videoKbps || 500;
     const pc = c.pc = new RTCPeerConnection({ iceServers: ice.iceServers, iceTransportPolicy: c.call.direct ? "all" : "relay", bundlePolicy: "max-bundle" });
     const out = SyncRtc.batch((list) => c.sig.send({ t: "ice", gen: c.gen, list }));
     c.mineIce = [];
@@ -104,7 +105,8 @@ window.TalkCalls = function (host) {
     if (!s || !s.getParameters) return;
     const p = s.getParameters();
     if (!p.encodings || !p.encodings.length) return;
-    p.encodings[0].maxBitrate = 1500000;
+    // Through the relay the picture is lighter: its free traffic is small (the relay says how much).
+    p.encodings[0].maxBitrate = c.relayed || (c.relayed === null && !c.call.direct) ? c.kbps * 1000 : 1500000;
     s.setParameters(p).catch(() => { });
   }
 
@@ -182,7 +184,7 @@ window.TalkCalls = function (host) {
     const dl = lost - (c.lost0 || 0), dg = got - (c.got0 || 0);
     c.lost0 = lost; c.got0 = got;
     const weak = w.rtt > 700 || (dl + dg > 30 && dl / (dl + dg) > 0.1);
-    if (w.relay !== c.relayed || weak !== c.weak) { c.relayed = w.relay; c.weak = weak; draw(c); }
+    if (w.relay !== c.relayed || weak !== c.weak) { const way = w.relay !== c.relayed; c.relayed = w.relay; c.weak = weak; if (way) limit(c); draw(c); }
   }
 
   // ------------------------------------------------------------------------------------------------ making one

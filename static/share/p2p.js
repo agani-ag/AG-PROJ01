@@ -23,7 +23,7 @@ window.SyncP2P = (function () {
   "use strict";
   const CHUNK = 60 * 1024, HEAD = 12, WANT = 2 * 1024 * 1024, WINDOW = 16 * 1024 * 1024, READ = CHUNK * 64;
   const LANES = 3, HIGH = 1024 * 1024, LOW = 256 * 1024, AT_ONCE = 3, UNWRITTEN = 48 * 1024 * 1024;
-  const RELAY_MAX = 1024 * 1024 * 1024;       // through the relay only files up to this size
+  const RELAY_MAX = 50 * 1024 * 1024;         // through the relay only this much in one connection (or what /ice says)
   const TRY_MS = 15 * 60 * 1000;              // a lost connection is looked for this long
   const FIRST_MS = 60 * 1000;                 // the first one
   const ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
@@ -91,6 +91,7 @@ window.SyncP2P = (function () {
   function session({ live, code, host, name, on, direct }) {
     const me = SyncRtc.id(12), room = "room:p2p-" + code, dev = "computer";
     const S = {
+      relayMax: RELAY_MAX, paused: false,   // paused: the relay's part is used up, the rest waits for a direct way
       code, host, me,
       /** host: waiting → approve → connecting → on ⇄ lost · joining → asking → connecting → on ⇄ lost · then over */
       state: host ? "waiting" : "joining", why: "", peer: null, check: "", way: null,
@@ -130,6 +131,7 @@ window.SyncP2P = (function () {
       if (ice && Date.now() - iceAt < 80 * 60000) return ice;
       if (ice) await live.fresh().catch(() => { });   // the relay login lasts two hours: a new one
       ice = await SyncRtc.ice(live.ticket()); iceAt = Date.now();
+      if (ice.fileMax) S.relayMax = ice.fileMax;
       return ice;
     }
     async function make() {
@@ -362,7 +364,9 @@ window.SyncP2P = (function () {
     }
 
     // ---------------------------------------------------------------------------------------------- what I get
-    let asked = 0, unwritten = 0, lastIn = 0;
+    let asked = 0, unwritten = 0, lastIn = 0, relayed = 0;   // relayed: bytes that came through the relay
+    /** How much may still come, the way it's connected now. */
+    const mayCome = () => (S.way && S.way.relay ? Math.max(0, S.relayMax - relayed) : Infinity);
     /** [f] goes to [save] ({write(at, bytes), close(), abort()}). */
     function take(f, save) {
       if (f.state === "saving" || f.state === "done") return;
@@ -376,7 +380,8 @@ window.SyncP2P = (function () {
       for (const f of S.in) {
         if (f.state === "waiting" && active < AT_ONCE && asked < WINDOW) { f.state = "saving"; active++; awake(true); if (f.size === 0) finish(f); }
         if (f.state !== "saving") continue;
-        while (f.next < f.size && asked < WINDOW && unwritten < UNWRITTEN) {
+        if (f.next < f.size && asked >= mayCome()) { S.paused = mayCome() <= 0; continue; }   // (the last pieces asked for still come)
+        while (f.next < f.size && asked < Math.min(WINDOW, mayCome()) && unwritten < UNWRITTEN) {
           const len = Math.min(WANT, f.size - f.next);
           f.wants.set(f.next, { from: f.next, len, buf: null, seen: new Uint8Array(Math.ceil(len / CHUNK)), n: 0 });
           tell({ t: "want", id: f.id, from: f.next, len });
@@ -415,6 +420,7 @@ window.SyncP2P = (function () {
       if (!w.buf) w.buf = new Uint8Array(w.len);
       w.buf.set(new Uint8Array(data, HEAD), at - base);
       w.n += n; f.got += n; bytesIn += n;
+      if (S.way && S.way.relay) relayed += n;
       if (w.n < w.len) return;
       f.wants.delete(base); asked -= w.len; unwritten += w.len;
       f.chain = (f.chain || Promise.resolve()).then(() => (f.state === "saving" ? f.save.write(w.from, w.buf) : null)).then(() => {
@@ -485,7 +491,7 @@ window.SyncP2P = (function () {
       if (!w || pc !== p) return;
       const near = w.local === "host" && (w.remote === "host" || w.remote === "prflx") || w.local === "prflx" && w.remote === "host";
       const way = { relay: w.relay, near, rtt: w.rtt };
-      if (!S.way || S.way.relay !== way.relay || S.way.near !== way.near) { S.way = way; changed(); }
+      if (!S.way || S.way.relay !== way.relay || S.way.near !== way.near) { S.way = way; if (!way.relay && S.paused) { S.paused = false; ask(); } changed(); }
     }
     every(3000, look);
 
@@ -506,7 +512,7 @@ window.SyncP2P = (function () {
     if (!host) connect().catch(() => end("This browser can't do this. Try Chrome or Edge."));
 
     return Object.assign(S, {
-      offer, remove, take, stop, allow, busy, relayMax: RELAY_MAX,
+      offer, remove, take, stop, allow, busy, mayCome,
       leave: () => end("Disconnected.", true),
       /** Before the page goes: the last word. */
       bye: () => { if (them && !over) sig.send({ t: "bye", to: them }); },
