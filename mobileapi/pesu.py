@@ -326,7 +326,8 @@ def chat_dict(chat, me, last=None, unread=0, blocked=None):
 
 
 # --------------------------------------------------------------------------- pushes (silent; the phone fetches)
-def _tokens(user):
+def _tokens(user, calls=False):
+    """Push tokens of this person's phones. [calls]: only the phones whose SyncUp can ring for a call."""
     qs = AppDevice.objects.filter(is_active=True).exclude(fcm_token="").exclude(fcm_token__isnull=True)
     if user.account_id:
         mine = Q(account_id=user.account_id)
@@ -337,6 +338,9 @@ def _tokens(user):
         qs = qs.filter(pk=user.device_id)
     else:
         return []
+    if calls:
+        from .app_versions import takes_calls
+        return list(dict.fromkeys(t for t, version in qs.values_list("fcm_token", "app_version") if takes_calls(version)))
     return list(qs.values_list("fcm_token", flat=True).distinct())
 
 

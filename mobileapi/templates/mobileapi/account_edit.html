@@ -51,6 +51,15 @@
         </div>
         {% endif %}
     </div>
+    {# Anyone can be called, in Talk or not (support_calls.py); greyed with the reason when their phones can't ring. #}
+    {% if is_edit and calls %}
+    {% if calls.ok %}
+    <button type="button" class="btn" data-call="{{ account.id }}">{% icon "phone" %}Call</button>
+    <button type="button" class="btn" data-call="{{ account.id }}" data-video>{% icon "video" %}Video call</button>
+    {% else %}
+    <button type="button" class="btn" disabled title="{{ calls.why }}">{% icon "phone" %}Call</button>
+    {% endif %}
+    {% endif %}
     {# A support agent's app Chat opens the inbox, which hides their own thread: they'd never see it. #}
     {% if is_edit and account.is_active and not account.admin_chat_mode %}
     <a class="btn btn-primary" href="{% url 'mobile_chats' %}?with={{ account.id }}">{% icon "messages-square" %}Message</a>

@@ -170,12 +170,13 @@
     return m && +m[2] <= 100 ? { level: +m[2], charging: !!m[3], caption: (m[4] || "").trim(), yours: m[1] !== "Battery" } : null;
   }
   // A finished call (user, 1 Jan 2027 — mobileapi/talk_calls.py writes the line, CallLine in the app): shown as a card.
-  var CALL = /^(📞 Voice|🎥 Video) call · (No answer|Declined|Busy|\d{1,3}(?::\d\d){1,2})$/;
-  function callLine(text) { var m = CALL.exec(String(text || "")); return m ? { video: m[1] !== "📞 Voice", how: m[2], talked: /^\d/.test(m[2]) } : null; }
-  function callWords(c, mine) {
-    var kind = c.video ? "ideo call" : "oice call";  // after a V or a v
-    if (c.talked) return "V" + kind + " · " + c.how;
-    return mine || c.how === "Declined" ? "V" + kind + " · " + c.how : "Missed v" + kind;
+  var callLine = window.TalkCalls.line;
+  function callWords(c, mine) { var t = window.TalkCalls.told(c, mine); return t.missed ? t.title : t.title + " · " + t.how; }
+  function callCard(c, mine, again) {
+    var t = window.TalkCalls.told(c, mine);
+    return h("button", { class: "call-line" + (t.missed ? " missed" : ""), title: "Call back", onclick: again },
+      h("span", { class: "ic" }, svg(ICON[c.video ? "video" : "call"])),
+      h("span", null, h("b", { text: t.title }), h("br"), h("span", { class: "how", text: t.missed ? "Click to call back" : t.how })));
   }
   // "yours": the battery of the one who gets the message ("please charge it").
   function batteryWords(b, mine) { return (!b.yours ? "Battery " : mine ? "Their battery " : "Your battery ") + b.level + "%" + (b.charging ? " · Charging" : ""); }
@@ -634,7 +635,7 @@
   function supportRow() {
     var on = S.open && S.open.type === "support", sup = S.sup || {}, last = sup.last, unread = sup.count || 0;
     var line = !last ? lastLine("", null, "Ask us anything — we'll reply here")
-      : lastLine(last.sender === "user" ? "You: " : "", last.image ? { media: { kind: "image" }, text: last.body } : { text: last.body });
+      : lastLine(last.sender === "user" ? "You: " : "", last.image ? { media: { kind: "image" }, text: last.body } : { text: last.body, mine: last.sender === "user" });
     return h("div", { class: "row" + (on ? " on" : ""), onclick: function () { openChat("support", 0); } },
       supportAvatar(false),
       h("div", { class: "mid" },
@@ -940,7 +941,7 @@
     if (this.type !== "chat" || !c) return;
     if (!(S.me && S.me.calls)) return toast("Calls are switched off right now.");
     if (c.call && !c.call.ok) return toast(c.call.why);
-    calls.start(this.id, c.peer, video);
+    calls.start("pesu/chats/" + this.id + "/call", c.peer, video);
   };
 
   // Drawn without flicker (user, 13 Dec 2026): a message that didn't change keeps its element, so pictures don't
@@ -1000,11 +1001,7 @@
     if (md) bubble.appendChild(media(md));
     var p = place(m.text), b = battery(m.text), cl = callLine(m.text);
     if (cl) {
-      var missed = !cl.talked && !mine && cl.how !== "Declined";
-      bubble.appendChild(h("button", { class: "call-line" + (missed ? " missed" : ""), title: "Call back", onclick: function () { self.ring(cl.video); } },
-        h("span", { class: "ic" }, svg(ICON[cl.video ? "video" : "call"])),
-        h("span", null, h("b", { text: cl.talked ? (cl.video ? "Video call" : "Voice call") : missed ? (cl.video ? "Missed video call" : "Missed voice call") : (cl.video ? "Video call" : "Voice call") }),
-          h("br"), h("span", { class: "how", text: cl.talked ? cl.how : missed ? "Click to call back" : cl.how }))));
+      bubble.appendChild(callCard(cl, mine, function () { self.ring(cl.video); }));
     } else if (b) {
       var owner = b.yours && !mine ? "Your battery" : mine && !b.yours ? "My battery" : ((this.type === "group" ? m.from && m.from.name : label(this.chat && this.chat.peer)) || "Someone") + "'s battery";
       bubble.appendChild(h("div", { class: "batt-sent" }, h("div", { class: "who", text: owner }), batteryGlyph(b.level, b.charging, 92),
@@ -1624,6 +1621,7 @@
   ST.take = function (d) {
     this.readUpto = Math.max(this.readUpto, d.read_upto_id || 0);
     this.adminTyping = !!d.admin_typing; this.adminOnline = !!d.admin_online; this.images = !!d.images;
+    this.calls = d.calls || null;  // {ok, why}: the call buttons (mobileapi/support_calls.py); none: no buttons
     if (this.attachBtn) this.attachBtn.classList.toggle("hidden", !this.images);
   };
   ST.add = function (list) {
@@ -1657,7 +1655,7 @@
     this.polling = true;
     // Every 8th time the newest page again: edits and deletes of earlier messages show too.
     var whole = (this.polls = (this.polls || 0) + 1) % 8 === 0 && this.messages.length;
-    var before = JSON.stringify([this.readUpto, this.adminTyping, this.adminOnline]);
+    var before = JSON.stringify([this.readUpto, this.adminTyping, this.adminOnline, this.calls]);
     call("GET", "chat/thread", whole ? null : { after: this.upto || 0 }).then(function (d) {
       if (self.closed) return;
       var changed;
@@ -1669,7 +1667,7 @@
         changed = JSON.stringify(self.messages.filter(function (m) { return m.id >= from; })) !== old;
       } else changed = self.add(d.messages);
       self.take(d);
-      if (changed || before !== JSON.stringify([self.readUpto, self.adminTyping, self.adminOnline])) { var e = self.atEnd(); self.draw(); if (e) self.scrollEnd(); }
+      if (changed || before !== JSON.stringify([self.readUpto, self.adminTyping, self.adminOnline, self.calls])) { var e = self.atEnd(); self.draw(); if (e) self.scrollEnd(); }
       if (changed) refreshSoon();
     }).catch(function () { }).then(function () { self.polling = false; });
   };
@@ -1692,7 +1690,21 @@
       h("div", { class: "who", style: "cursor:default" }, supportAvatar(true),
         h("div", { style: "min-width:0" },
           h("div", { class: "n" }, "SyncUp Support", h("span", { class: "verified", title: "Official" }, svg(ICON.verified))),
-          h("div", { class: "s" + (sub.hi ? " hi" : ""), text: sub.text }))));
+          h("div", { class: "s" + (sub.hi ? " hi" : ""), text: sub.text }))),
+      this.callBtn("call", "Voice call", false), this.callBtn("video", "Video call", true));
+  };
+  // A call with SyncUp Support (calls.js): it rings in the admin portal and on the support agents' phones.
+  ST.callBtn = function (icon, title, video) {
+    var self = this;
+    if (!this.calls) return "";
+    var b = iconBtn(icon, title, function () { self.ring(video); });
+    if (!this.calls.ok) b.classList.add("dim");
+    return b;
+  };
+  ST.ring = function (video) {
+    if (!this.calls) return toast("Calls are switched off right now.");
+    if (!this.calls.ok) return toast(this.calls.why);
+    calls.start("chat/call", SUPPORT, video, true);
   };
   ST.draw = function () {
     if (this.closed) return;
@@ -1730,7 +1742,9 @@
   ST.row = function (m) {
     var self = this, mine = m.sender === "user", bubble = h("div", { class: "bubble" });
     if (m.image) bubble.appendChild(h("img", { class: "pic", src: sized(m.image.url, 800), alt: "Photo", loading: "lazy", onclick: function () { view({ url: m.image.url }); } }));
-    if (m.body) add(bubble, linkify(m.body));
+    var cl = m.image ? null : callLine(m.body);
+    if (cl) bubble.appendChild(callCard(cl, mine, function () { self.ring(cl.video); }));
+    else if (m.body) add(bubble, linkify(m.body));
     var seen = mine && m.id <= this.readUpto;
     bubble.appendChild(h("span", { class: "meta" }, (m.edited ? "Edited · " : "") + timeText(m.created_at_ms),
       mine ? h("span", { class: "tk" + (seen ? " seen" : ""), title: seen ? "Seen" : "Sent" }, svg(ICON[seen ? "ticks" : "tick"])) : null));
@@ -1743,7 +1757,7 @@
     var self = this, mine = m.sender === "user", text = m.body || (m.image && m.image.url) || "";
     menu(ev.currentTarget || ev.target, [
       text ? ["Copy", function () { navigator.clipboard.writeText(text).then(function () { toast("Copied."); }); }, false, "copy"] : null,
-      mine && m.body ? ["Edit", function () { self.edit(m); }, false, "edit"] : null,
+      mine && m.body && !callLine(m.body) ? ["Edit", function () { self.edit(m); }, false, "edit"] : null,
       mine ? ["Delete", function () { self.del(m); }, true, "trash"] : null,
     ], null, null, ev.clientX, ev.clientY);
   };
@@ -2113,7 +2127,7 @@
     var t = S && S.thread;
     if (t && t.type === "support" && !document.hidden) return;
     try {
-      var n = new Notification("SyncUp Support", { body: last.body || (last.image ? "Photo" : "New message"), tag: "talk-support", icon: root.ownerDocument.querySelector("link[rel=icon]").href });
+      var n = new Notification("SyncUp Support", { body: last.body ? preview({ text: last.body }) : last.image ? "Photo" : "New message", tag: "talk-support", icon: root.ownerDocument.querySelector("link[rel=icon]").href });
       n.onclick = function () { window.focus(); openChat("support", 0); n.close(); };
     } catch (e) { /* some browsers only allow notifications from a service worker */ }
   }
@@ -2147,8 +2161,12 @@
   }
 
   // ================================================================================================ calls (calls.js)
+  var SUPPORT = { code: "support", name: "SyncUp Support" };
   var calls = window.TalkCalls({
-    h: h, svg: svg, avatar: function (name, key) { return avatar(name, key); }, label: label, toast: toast, call: call,
+    h: h, svg: svg, label: label, toast: toast, call: call,
+    avatar: function (name, key) { return key === "support" ? h("div", { class: "avatar support" }, svg(ICON.support)) : avatar(name, key); },
+    // Signed in: support may be calling too (the chat with admin).
+    nows: function () { return S && S.me && S.me.account ? ["pesu/calls/now", "chat/calls/now"] : ["pesu/calls/now"]; },
     relay: function () { return relay || { up: function () { return false; }, send: function () { }, join: function () { }, leave: function () { }, ticket: function () { return null; } }; },
     clock: function (s) { s = Math.max(0, Math.floor(s)); return (s >= 3600 ? Math.floor(s / 3600) + ":" + two(Math.floor(s % 3600 / 60)) : Math.floor(s / 60)) + ":" + two(s % 60); },
     icon: function () { return root.ownerDocument.querySelector("link[rel=icon]").href; },

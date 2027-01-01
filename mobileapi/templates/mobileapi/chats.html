@@ -123,6 +123,11 @@
     }
         .chat-pic { display: block; max-width: min(240px, 100%); max-height: 320px; border-radius: 12px; }
         .chat-cap { margin-top: 6px; }
+        .call-said { display: inline-flex; align-items: center; gap: 10px; }
+        .call-said .icon { width: 20px; height: 20px; flex: 0 0 auto; }
+        .call-said .how { display: block; font-size: 12.5px; opacity: .8; }
+        .call-said.missed, .call-said.missed .icon { color: var(--danger); }
+        .thread-head .dim { opacity: .45; }
     </style>
 {% endblock %}
 
@@ -137,6 +142,7 @@
                 <input id="chatSearch" class="input" type="search" placeholder="Search name or email" autocomplete="off">
             </label>
             <p class="chat-count" id="listStatus">Chats with app users</p>
+            <button id="callAlerts" class="btn btn-sm" type="button" style="margin-top:8px" hidden>{% icon "bell-ring" %}Turn on call alerts</button>
         </div>
         <div id="convList" class="conv-list">
             <div class="empty"><span class="spinner"></span></div>
@@ -160,6 +166,9 @@
                 <span class="small muted truncate th-email" id="thEmail"></span>
                 <span id="thInactive" class="badge badge-danger" hidden><span class="dot"></span>Inactive</span>
             </div>
+            {# Call them (static/js/console-calls.js); greyed when they can't be called, with the reason on a click. #}
+            <button id="callVoice" class="btn btn-ghost btn-icon" type="button" aria-label="Voice call" title="Voice call" hidden>{% icon "phone" %}</button>
+            <button id="callVideo" class="btn btn-ghost btn-icon" type="button" aria-label="Video call" title="Video call" hidden>{% icon "video" %}</button>
             <button id="clearChat" class="btn btn-sm btn-ghost th-clear" type="button" hidden>{% icon "trash" %}Clear chat</button>
         </div>
         <div class="thread-scroll">
@@ -250,9 +259,15 @@ document.addEventListener("DOMContentLoaded", function () {
     function bubbleHtml(m) {
         var h = "";
         if (m.image && m.image.url) h += '<a href="' + esc(m.image.url) + '" target="_blank" rel="noopener"><img class="chat-pic" src="' + esc(picUrl(m.image.url)) + '" alt="Photo" loading="lazy"></a>';
+        var c = h ? null : TalkCalls.line(m.body);  // a finished call (static/talk/calls.js)
+        if (c) {
+            var t = TalkCalls.told(c, m.sender === "admin");
+            return '<span class="call-said' + (t.missed ? " missed" : "") + '">' + App.icon(c.video ? "video" : "phone") + "<span><b>" + t.title + '</b><span class="how">' + t.how + "</span></span></span>";
+        }
         if (m.body) h += (h ? '<div class="chat-cap">' + esc(m.body) + "</div>" : esc(m.body));
         return h;
     }
+    function inWords(text, mine) { var c = TalkCalls.line(text), t = c && TalkCalls.told(c, mine); return t ? (t.missed ? t.title : t.title + " · " + t.how) : text || ""; }
     function timeOnly(ms) { try { return new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); } catch (e) { return ""; } }
     function relTime(ms) {
         if (!ms) return "";
@@ -295,7 +310,7 @@ document.addEventListener("DOMContentLoaded", function () {
             return;
         }
         convList.innerHTML = items.map(function (c) {
-            var preview = (c.last_sender === "admin" ? "You: " : "") + (c.last_body || "");
+            var preview = (c.last_sender === "admin" ? "You: " : "") + inWords(c.last_body, c.last_sender === "admin");
             var presTitle = c.online ? "Active now" : (c.last_seen_ms ? "Last seen " + relTime(c.last_seen_ms) : "Offline");
             return '' +
               '<button type="button" class="conv-item' + (c.id === current ? " active" : "") + (c.unread ? " unread" : "") +
@@ -349,6 +364,31 @@ document.addEventListener("DOMContentLoaded", function () {
         document.getElementById("thInactive").hidden = a.active !== false;
         threadHeader.hidden = false;
         composer.hidden = false;
+    }
+
+    // Calls (mobileapi/support_calls.py): {ok, why}, or nothing when they're switched off.
+    var canCall = null, callBtns = [document.getElementById("callVoice"), document.getElementById("callVideo")];
+    function setCalls(c) {
+        canCall = c || null;
+        callBtns.forEach(function (b) { b.hidden = !canCall; b.classList.toggle("dim", !!canCall && !canCall.ok); });
+    }
+    callBtns.forEach(function (b, i) {
+        b.addEventListener("click", function () {
+            if (!current || !canCall) return;
+            if (!canCall.ok) { App.toast(canCall.why, "warning"); return; }
+            App.callPerson(current, i === 1);
+        });
+    });
+    // Ringing shows on every open page of the portal; this browser can also say so when it's in the background.
+    var alerts = document.getElementById("callAlerts");
+    if (window.Notification && Notification.permission === "default") {
+        alerts.hidden = false;
+        alerts.addEventListener("click", function () {
+            Notification.requestPermission().then(function (p) {
+                alerts.hidden = p !== "default";
+                if (p === "granted") App.toast("This browser now tells you when someone calls support.", "success");
+            });
+        });
     }
 
     function tm() { return document.getElementById("threadMessages"); }
@@ -419,6 +459,7 @@ document.addEventListener("DOMContentLoaded", function () {
     function resetThreadState() {
         lastId = 0; seen = {}; shown = []; hasMore = false; readUptoId = 0; lastDay = null; lastSender = null; newCount = 0;
         clearBtn.hidden = true;
+        setCalls(null);
     }
 
     function openConversation(id, name, email, online, lastSeenMs) {
@@ -471,6 +512,7 @@ document.addEventListener("DOMContentLoaded", function () {
                 }
                 readUptoId = d.read_upto_id || readUptoId;
                 document.getElementById("attachBtn").hidden = !d.images;  // pictures only when Cloudinary is set up
+                setCalls(d.calls);
                 updateReadReceipts();
                 var tr = document.getElementById("typingRow");
                 if (tr) tr.hidden = !d.user_typing;

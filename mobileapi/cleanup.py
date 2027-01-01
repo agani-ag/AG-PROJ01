@@ -88,6 +88,9 @@ def run_cleanup(vacuum=False):
             from .chat_api import delete_images
             stats["chat_pictures"] = delete_images(pictures)
 
+    from . import support_calls
+    stats.update(support_calls.cleanup(now))
+
     if cfg.cleanup_inactive_device_days:
         cutoff = now - timedelta(days=cfg.cleanup_inactive_device_days)
         stats["inactive_devices"] = (

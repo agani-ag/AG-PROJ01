@@ -11,6 +11,7 @@ from . import push_ai
 from . import pesu_admin
 from . import live
 from . import channels_admin as channels
+from . import support_calls
 from . import tv_apk
 
 urlpatterns = [
@@ -144,6 +145,12 @@ urlpatterns = [
     path("chats/<int:account_id>/clear", v.chat_clear_json, name="mobile_chat_clear"),
     path("chats/<int:account_id>/image", v.chat_image_sign, name="mobile_chat_image"),
     path("chats/<int:account_id>", v.chat_detail, name="mobile_chat_detail"),
+    # Calls with people (support_calls.py): the portal's side; the paths match the app's under /app/v1/.
+    path("call", support_calls.portal_window, name="mobile_call"),
+    path("chat/inbox/<int:account_id>/call", support_calls.portal_start, name="mobile_call_start"),
+    path("chat/calls/now", support_calls.portal_now, name="mobile_call_now"),
+    path("chat/calls/<str:token>", support_calls.portal_one, name="mobile_call_one"),
+    path("chat/calls/<str:token>/<str:action>", support_calls.portal_act, name="mobile_call_act"),
 
     # Pesu (anonymous chat): the switch, counts and reports — only reported chats can be read
     path("live/ticket", live.console_ticket, name="mobile_live_ticket"),  # the portal joins the live relay

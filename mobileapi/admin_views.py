@@ -207,6 +207,7 @@ def account_edit(request, account_id):
     talk_id = PesuUser.objects.filter(account=account).first()
     return render(request, "mobileapi/account_edit.html", {
         "talk_id": talk_id,
+        "calls": chat_api._calls(account, from_support=True),  # Call / Video call (support_calls.py)
         "talk": pesu.talk_state(talk_id, account),
         "form": form,
         "account": account,
@@ -1366,6 +1367,7 @@ def chat_thread_json(request, account_id):
         "read_upto_id": read_upto,
         "user_typing": account.is_typing(),
         "images": chat_api.images_ready(),  # the 📎 button shows only when pictures can be sent
+        "calls": chat_api._calls(account, from_support=True),  # the call buttons (support_calls.py)
     })
 
 

@@ -428,27 +428,43 @@
   /* ---- SyncUp Live relay (mobileapi/live.py): one WebSocket per open admin page, for instant signals. Pages
      use App.relay.on(fn) / send(room, data) / who(room) / up(). Without the relay set up, nothing happens. ---- */
   var relay = (function () {
-    var ws = null, wait = 2000, listeners = [], asking = {}, url = document.documentElement.getAttribute("data-relay");
+    var ws = null, wait = 2000, listeners = [], ups = [], asking = {}, rooms = {}, last = null, timer = 0, url = document.documentElement.getAttribute("data-relay");
+    var api = { keen: false };  // keen: a call is on, come back at once
     function up() { return !!(ws && ws.readyState === 1); }
+    function later() { clearTimeout(timer); timer = setTimeout(connect, api.keen ? 1000 : wait); wait = Math.min(wait * 2, 60000); }
+    // The internet is back: don't sit out the wait, which may have grown to a minute.
+    window.addEventListener("online", function () { if (timer) { clearTimeout(timer); wait = 2000; connect(); } });
     function connect() {
+      timer = 0;
       if (!url) return;
       fetch(url, { credentials: "same-origin" })
         .then(function (r) { if (r.status === 503) throw new Error("off"); if (!r.ok) throw new Error("later"); return r.json(); })
         .then(function (t) {
+          last = t;
           ws = new WebSocket(t.url + "?ticket=" + encodeURIComponent(t.ticket));
-          ws.onopen = function () { wait = 2000; };
+          ws.onopen = function () {
+            wait = 2000;
+            Object.keys(rooms).forEach(function (r) { ws.send(JSON.stringify({ t: "join", room: r })); if (rooms[r].back) rooms[r].back(); });
+            ups.forEach(function (fn) { fn(); });
+          };
           ws.onmessage = function (e) {
             var m; try { m = JSON.parse(e.data); } catch (x) { return; }
             if (m.t === "who" && asking[m.room]) { asking[m.room](m); delete asking[m.room]; return; }
+            if (m.t === "msg" && rooms[m.room]) { rooms[m.room].on(m); return; }
             listeners.forEach(function (fn) { try { fn(m); } catch (x) { /* one page's bug can't stop the rest */ } });
           };
-          ws.onclose = function () { ws = null; setTimeout(connect, wait); wait = Math.min(wait * 2, 60000); };
+          ws.onclose = function () { ws = null; later(); };
         })
-        .catch(function (err) { if (err.message !== "off") { setTimeout(connect, wait); wait = Math.min(wait * 2, 60000); } });
+        .catch(function (err) { if (err.message !== "off") later(); });
     }
-    return {
+    return Object.assign(api, {
       start: connect, up: up,
       on: function (fn) { listeners.push(fn); },
+      onUp: function (fn) { ups.push(fn); if (up()) fn(); },
+      ticket: function () { return last; },
+      // A call's own room (static/js/console-calls.js): [on] gets its messages, [back] runs when the line is back after a drop.
+      join: function (room, on, back) { rooms[room] = { on: on, back: back }; if (up()) ws.send(JSON.stringify({ t: "join", room: room })); },
+      leave: function (room) { delete rooms[room]; if (up()) ws.send(JSON.stringify({ t: "leave", room: room })); },
       send: function (room, data) { if (!up()) return false; ws.send(JSON.stringify({ t: "pub", room: room, data: data })); return true; },
       who: function (room) {
         return new Promise(function (resolve, reject) {
@@ -458,7 +474,7 @@
           setTimeout(function () { if (asking[room]) { delete asking[room]; reject(new Error("No answer from Live.")); } }, 5000);
         });
       },
-    };
+    });
   })();
 
   function startRelay() {

@@ -1,7 +1,8 @@
-/* Talk calls in the browser (mobileapi/talk_calls.py; user, 1 Jan 2027): voice and video with one person, ringing in
- * any open Talk page. The server rings and keeps the log; sound and picture go between the two devices (WebRTC),
- * through the call relay unless the two are connected in People. The app's side is calls/CallManager.kt: the messages
- * in the room are the same.
+/* Calls in the browser (user, 1 Jan 2027): voice and video with one person. Talk calls (mobileapi/talk_calls.py) ring
+ * in any open Talk page; calls with SyncUp Support (mobileapi/support_calls.py, {support: true}) ring there for the
+ * person, and in the admin portal for support (static/js/console-calls.js). The server rings and keeps the log; sound
+ * and picture go between the two devices (WebRTC), through the call relay unless the call may be direct. The app's side
+ * is calls/Calls.kt: the messages in the room are the same.
  *
  *   ready            the person who answered is in the room (again and again until an offer comes)
  *   offer / answer   {sdp, gen}: gen goes up with each new offer, an answer to an older one is ignored
@@ -9,6 +10,12 @@
  *   state            {cam, mic}: what this side sends, for the other side's screen
  *   again            the person who answered lost the connection: the caller makes a new offer
  *   bye              hung up (the server says so too)
+ *
+ * host: {h, svg, relay(), call(method, path, body), toast, label(peer), avatar(name, code), clock, icon(), last(path, body, skip)}
+ *   nows()       paths that say who's ringing me (default: Talk's)
+ *   answer(call, video)   ringing shows as a small card, and answering happens elsewhere (the portal's call window)
+ *   alone        the page is only for this call (no "back to the chats")
+ *   done(words)  the call's screen has gone; [words]: what went wrong, when something did
  */
 window.TalkCalls = function (host) {
   "use strict";
@@ -26,6 +33,7 @@ window.TalkCalls = function (host) {
   const LOST_MS = 40000;
   let cur = null;     // the call on screen
   let ringer = null;
+  const at = (call) => (call.support ? "chat/calls/" : "pesu/calls/") + call.id;
 
   // ------------------------------------------------------------------------------------------------ one call
   function open(call, video) {
@@ -78,7 +86,8 @@ window.TalkCalls = function (host) {
     const out = SyncRtc.batch((list) => c.sig.send({ t: "ice", gen: c.gen, list }));
     c.mineIce = [];
     pc.onicecandidate = (e) => { if (e.candidate && e.candidate.candidate) { c.mineIce.push({ m: e.candidate.sdpMid, l: e.candidate.sdpMLineIndex, c: e.candidate.candidate }); out(e.candidate); } };
-    pc.ontrack = (e) => { c.far.addTrack(e.track); draw(c); };
+    // A new stream each time: an <audio> that was given an empty one never starts when its sound comes later (Edge, Chrome).
+    pc.ontrack = (e) => { c.far = new MediaStream([...c.far.getTracks(), e.track]); draw(c); };
     pc.onconnectionstatechange = () => {
       if (c.over) return;
       const s = pc.connectionState;
@@ -188,10 +197,11 @@ window.TalkCalls = function (host) {
   }
 
   // ------------------------------------------------------------------------------------------------ making one
-  async function start(chat, peer, video) {
+  /** [url]: where to ask for the call (pesu/chats/<id>/call, chat/call…); [support]: one with SyncUp Support. */
+  async function start(url, peer, video, support) {
     if (cur) { if (!cur.over) { cur.small = false; draw(cur); } return; }
     if (!host.relay().up()) return host.toast("Not connected yet. Try again in a moment.");
-    const c = open({ id: "", chat, peer, mine: true, state: "ringing", video, direct: false, room: "" }, video);
+    const c = open({ id: "", support: !!support, peer, mine: true, state: "ringing", video, direct: false, room: "" }, video);
     c.note = "Starting…";
     draw(c);
     try {
@@ -199,19 +209,19 @@ window.TalkCalls = function (host) {
       await media(c, video);
       const relay = !!(await c.ice).relay;
       if (c.over) return;
-      const d = await host.call("POST", "pesu/chats/" + chat + "/call", { video, client: c.me, relay });
-      if (c.over) { act(d.call.id, "cancel", c.me); return; }
+      const d = await host.call("POST", url, { video, client: c.me, relay });
+      if (c.over) { act(d.call, "cancel", c.me); return; }
       c.call = d.call; c.id = d.call.id; c.note = "";
       if (!d.call.mine) { c.answered = true; answering(c); return; }   // they were ringing me at that moment
       if (OVER.includes(d.call.state)) return finish(c, d.call.state);
       join(c);
       tone(c, "back");
-      c.timers.push(setTimeout(() => { if (!c.answered && !c.over) { act(c.id, "missed", c.me); finish(c, "missed"); } }, d.call.ring_ms));
+      c.timers.push(setTimeout(() => { if (!c.answered && !c.over) { act(c.call, "missed", c.me); finish(c, "missed"); } }, d.call.ring_ms));
       watch(c);
       draw(c);
     } catch (e) { finish(c, null, e.message); }
   }
-  function act(id, what, client) { return host.call("POST", "pesu/calls/" + id + "/" + what, { client }); }
+  function act(call, what, client) { return host.call("POST", at(call) + "/" + what, { client }); }
 
   /** Both sides, once the call is on: still there? connected? */
   function watch(c) {
@@ -227,8 +237,8 @@ window.TalkCalls = function (host) {
     });
     every(c, 3000, () => check(c));
     // The news comes live; asked as well while it rings, in case one got lost.
-    every(c, 5000, () => { if (!c.answered && !c.taking) host.call("GET", "pesu/calls/" + c.id).then((d) => { if (cur === c && !c.answered) onCall(d.call); }, () => { }); });
-    every(c, 60000, () => { if (c.answered) act(c.id, "beat", c.me).then((d) => { if (OVER.includes(d.call.state)) finish(c, d.call.state); }, () => { }); });
+    every(c, 5000, () => { if (!c.answered && !c.taking) host.call("GET", at(c.call)).then((d) => { if (cur === c && !c.answered) onCall(d.call); }, () => { }); });
+    every(c, 60000, () => { if (c.answered) act(c.call, "beat", c.me).then((d) => { if (OVER.includes(d.call.state)) finish(c, d.call.state); }, () => { }); });
   }
 
   // ------------------------------------------------------------------------------------------------ taking one
@@ -237,7 +247,7 @@ window.TalkCalls = function (host) {
     const c = open(call, call.video);
     tone(c, "ring");
     c.timers.push(setTimeout(() => { if (!c.answered && !c.taking) finish(c, "missed"); }, Math.max(1000, call.ring_ms - call.age_ms)));
-    every(c, 5000, () => { if (!c.answered && !c.taking) host.call("GET", "pesu/calls/" + c.id).then((d) => { if (cur === c && !c.answered && !c.taking) onCall(d.call); }, () => { }); });
+    every(c, 5000, () => { if (!c.answered && !c.taking) host.call("GET", at(c.call)).then((d) => { if (cur === c && !c.answered && !c.taking) onCall(d.call); }, () => { }); });
     try {
       if (document.hidden && window.Notification && Notification.permission === "granted") {
         c.notice = new Notification(call.locked ? "Talk" : host.label(call.peer), { body: call.video ? "Incoming video call" : "Incoming voice call", tag: "talk-call", requireInteraction: true, icon: host.icon() });
@@ -246,8 +256,15 @@ window.TalkCalls = function (host) {
     } catch (e) { /* service-worker-only browsers */ }
     draw(c);
   }
+  /** Take a call that rang somewhere else in this browser (the portal's card opened this page for it). */
+  async function take(id, video, support) {
+    const d = await host.call("GET", at({ id, support }));
+    if (d.call.state !== "ringing") throw new Error(d.call.by ? "Answered by " + d.call.by + "." : "The call has ended.");
+    return answer(open(d.call, video), video);
+  }
   async function answer(c, video) {
     if (c.answered || c.taking) return;
+    if (host.answer) { host.answer(c.call, video); gone(c); return; }
     c.taking = true; c.video = video; c.note = "Connecting…";
     tone(c, null);
     draw(c);
@@ -255,10 +272,10 @@ window.TalkCalls = function (host) {
       c.ice = SyncRtc.ice(host.relay().ticket());
       await media(c, video);
       if (c.over) return;
-      const d = await act(c.id, "answer", c.me);
+      const d = await act(c.call, "answer", c.me);
       c.call = d.call; c.answered = true; c.note = "";
       answering(c);
-    } catch (e) { finish(c, null, e.message); act(c.id, "decline", c.me).catch(() => { }); }
+    } catch (e) { finish(c, null, e.message); act(c.call, "decline", c.me).catch(() => { }); }
   }
   function answering(c) {
     join(c);
@@ -280,7 +297,7 @@ window.TalkCalls = function (host) {
     if (call.state === "answered") {
       if (call.mine && mineNow) {
         if (!c.answered) { c.answered = true; c.lostAt = Date.now(); tone(c, null); c.call = call; connect(c).then(() => draw(c)); }
-      } else if (!call.mine && !mineNow && !c.taking) finish(c, null, "Answered on another device.");
+      } else if (!call.mine && !mineNow && !c.taking) finish(c, null, call.by ? "Answered by " + call.by + "." : "Answered on another device.");
       return;
     }
     if (OVER.includes(call.state)) finish(c, call.state);
@@ -288,14 +305,14 @@ window.TalkCalls = function (host) {
   /** Talk just opened, or its live connection came back: is somebody ringing? */
   function checkNow() {
     if (cur && !cur.over) return;
-    host.call("GET", "pesu/calls/now").then((d) => { if (d.call) onCall(d.call); }).catch(() => { });
+    (host.nows ? host.nows() : ["pesu/calls/now"]).forEach((u) => host.call("GET", u).then((d) => { if (d.call) onCall(d.call); }).catch(() => { }));
   }
 
   // ------------------------------------------------------------------------------------------------ the end
   function hangUp(c, why) {
     if (c.over) return;
     if (c.sig && c.answered) c.sig.send({ t: "bye" });
-    if (c.id) act(c.id, !c.answered ? (c.call.mine ? "cancel" : "decline") : "end", c.me).catch(() => { });
+    if (c.id) act(c.call, !c.answered ? (c.call.mine ? "cancel" : "decline") : "end", c.me).catch(() => { });
     finish(c, why || (c.answered ? "ended" : c.call.mine ? "cancelled" : "declined"));
   }
   function finish(c, state, words) {
@@ -312,9 +329,17 @@ window.TalkCalls = function (host) {
     c.small = false;
     draw(c);
     const quick = !c.call.mine && !c.startedAt && !words;
-    setTimeout(() => { if (cur === c) { cur = null; if (box) { box.remove(); box = null; } } }, quick ? 400 : words ? 3500 : 1600);
+    setTimeout(() => gone(c, words), quick ? 400 : words && !host.done ? 3500 : words ? 0 : 1600);
   }
-  window.addEventListener("pagehide", () => { if (cur && !cur.over && cur.id) { const c = cur; host.last("pesu/calls/" + c.id + "/" + (!c.answered ? (c.call.mine ? "cancel" : "") : "end"), { client: c.me }, !c.answered && !c.call.mine); } });
+  /** The call leaves the screen. */
+  function gone(c, words) {
+    if (!c.over) { c.over = true; tone(c, null); if (c.notice) c.notice.close(); c.timers.forEach((t) => { clearInterval(t); clearTimeout(t); }); }
+    if (cur !== c) return;
+    cur = null;
+    if (box) { box.remove(); box = null; }
+    if (host.done) host.done(words || "");
+  }
+  window.addEventListener("pagehide", () => { if (cur && !cur.over && cur.id) { const c = cur; host.last(at(c.call) + "/" + (!c.answered ? (c.call.mine ? "cancel" : "") : "end"), { client: c.me }, !c.answered && !c.call.mine); } });
 
   // ------------------------------------------------------------------------------------------------ buttons
   function setMic(c, on) { c.micOn = on; if (c.mic) c.mic.enabled = on; tellState(c); draw(c); }
@@ -341,7 +366,7 @@ window.TalkCalls = function (host) {
   // Made here (no file): a soft two-note ring, or the "it's ringing there" tone. Browsers allow sound only once the
   // page has been clicked; until then the notification and the picture have to do.
   function tone(c, kind) {
-    if (ringer) { clearInterval(ringer.t); ringer.ctx.close().catch(() => { }); ringer = null; }
+    if (ringer) { clearInterval(ringer.t); ringer.ctx.close().catch(() => { }); if (ringer.free) ringer.free(); ringer = null; }
     if (!kind) return;
     let ctx;
     try { ctx = new AudioContext(); } catch (e) { return; }
@@ -354,8 +379,18 @@ window.TalkCalls = function (host) {
     const play = kind === "ring"
       ? () => { [0, 0.5].forEach((d) => { note(660, d, 0.2, 0.16); note(880, d + 0.2, 0.22, 0.16); }); }
       : () => note(425, 0, 1, 0.05);
-    play();
-    ringer = { ctx, t: setInterval(play, kind === "ring" ? 2000 : 4000) };
+    const r = ringer = { ctx, t: 0, free: null };
+    const go = () => { play(); r.t = setInterval(play, kind === "ring" ? 2000 : 4000); };
+    if (kind !== "ring" || !navigator.locks) { go(); return; }
+    // Several pages open: one of those that may make a sound rings, not all of them out of step.
+    setTimeout(() => {
+      if (ringer !== r || ctx.state !== "running") return;
+      navigator.locks.request("syncup-ring", { ifAvailable: true }, (lock) => {
+        if (!lock || ringer !== r) return undefined;
+        go();
+        return new Promise((free) => { r.free = free; });
+      });
+    }, 150);
   }
 
   // ------------------------------------------------------------------------------------------------ the screen
@@ -394,6 +429,7 @@ window.TalkCalls = function (host) {
       box.sound.play().catch(() => { });
       return;
     }
+    if (host.answer) return card(c, name);
     box.className = "call-screen" + (showFar ? " live" : "") + (in_ ? " in" : "");
     const t = tag(c);
     box.replaceChildren(...[
@@ -412,7 +448,7 @@ window.TalkCalls = function (host) {
         : h("div", { class: "call-acts" },
           btn(c.micOn ? "mic" : "micOff", c.micOn ? "Mute" : "Unmute", c.micOn, () => setMic(c, !c.micOn)),
           btn(c.camOn || !c.call.video ? "video" : "videoOff", c.camOn ? "Turn the camera off" : "Turn the camera on", c.camOn || !c.call.video, () => setCam(c, !c.camOn)),
-          c.answered ? btn("small", "Back to the chats", true, () => { c.small = true; draw(c); }, "dim") : null,
+          c.answered && !host.alone ? btn("small", "Back to the chats", true, () => { c.small = true; draw(c); }, "dim") : null,
           btn("hangup", "Hang up", true, () => hangUp(c), "end")),
       box.sound].filter(Boolean));
     if (showFar) box.far.play().catch(() => { });
@@ -420,5 +456,30 @@ window.TalkCalls = function (host) {
     box.sound.play().catch(() => { });
   }
 
-  return { start, onCall, checkNow, ICON, busy: () => !!(cur && !cur.over), stop: () => { if (cur && !cur.over) hangUp(cur); }, _now: () => cur };
+  /** Ringing in a corner of the page (the admin portal), which goes on working behind it. */
+  function card(c, name) {
+    box.className = "call-card";
+    box.setAttribute("role", "alertdialog");
+    box.setAttribute("aria-label", words(c) + ": " + name);
+    box.replaceChildren(...[
+      h("div", { class: "call-from" }, host.avatar(name, c.call.peer.code),
+        h("div", null, h("b", { text: name }), h("span", { "data-say": "1", text: words(c) }))),
+      c.over ? null : h("div", { class: "call-acts" },
+        h("button", { class: "no", onclick: () => hangUp(c) }, svg(ICON.hangup), "Decline"),
+        h("button", { class: "yes", onclick: () => answer(c, c.call.video) }, svg(ICON[c.call.video ? "video" : "call"]), "Answer"))].filter(Boolean));
+  }
+
+  return { start, take, onCall, checkNow, ICON, busy: () => !!(cur && !cur.over), stop: () => { if (cur && !cur.over) hangUp(cur); }, _now: () => cur };
+};
+
+/** A finished call in a chat is an ordinary message ("📞 Voice call · 3:12"; talk_calls.log_text writes it, CallLine in
+ *  the app reads it): {video, how, talked}, or null for any other message. */
+window.TalkCalls.line = function (text) {
+  const m = /^(📞 Voice|🎥 Video) call · (No answer|Declined|Busy|\d{1,3}(?::\d\d){1,2})$/.exec(String(text || ""));
+  return m ? { video: m[1] !== "📞 Voice", how: m[2], talked: /^\d/.test(m[2]) } : null;
+};
+/** {missed, title, how} for the side it's shown to. */
+window.TalkCalls.told = function (c, mine) {
+  const missed = !c.talked && !mine && c.how !== "Declined", kind = c.video ? "ideo call" : "oice call";
+  return { missed, title: missed ? "Missed v" + kind : "V" + kind, how: c.how };
 };

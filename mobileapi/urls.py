@@ -8,6 +8,7 @@ from . import people
 from . import talk_groups
 from . import talk_more
 from . import talk_lock
+from . import support_calls
 from . import talk_calls
 from . import live
 from . import drops
@@ -73,6 +74,12 @@ urlpatterns = [
     path("chat/inbox/<int:account_id>/image", chat_api.inbox_image, name="app_chat_inbox_image"),
     path("chat/inbox/<int:account_id>/messages/<int:message_id>/<str:action>", chat_api.inbox_message_change,
          name="app_chat_inbox_message_change"),
+    # Calls with support (support_calls.py): the person's side and the agents' side.
+    path("chat/call", support_calls.start, name="app_chat_call"),
+    path("chat/inbox/<int:account_id>/call", support_calls.agent_start, name="app_chat_inbox_call"),
+    path("chat/calls/now", support_calls.now, name="app_chat_call_now"),
+    path("chat/calls/<str:token>", support_calls.one, name="app_chat_call_one"),
+    path("chat/calls/<str:token>/<str:action>", support_calls.act, name="app_chat_call_act"),
     # Pesu — anonymous chat (pesu.py): a phone key signed out, the sign-in token signed in.
     path("pesu/me", pesu.me, name="app_pesu_me"),
     path("pesu/start", pesu.start, name="app_pesu_start"),

@@ -232,7 +232,9 @@ def console_ticket(request):
     devices, and can see who is online ("who" on all)."""
     if not configured():
         return JsonResponse({"error": "Live isn't set up."}, status=503)
-    return _answer(f"admin:{request.user.get_username()}", ["agents", "admin"], [], ["agents", "acct:*", "all"])
+    # room:call-<token>: a call with a person (support_calls.py); the two devices agree on their connection there.
+    return _answer(f"admin:{request.user.get_username()}", ["agents", "admin"], ["room:call-*"],
+                   ["agents", "acct:*", "all", "room:call-*"])
 
 
 # --------------------------------------------------------------------------- console → Live page

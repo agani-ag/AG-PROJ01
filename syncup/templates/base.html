@@ -11,6 +11,7 @@
     <title>{% block title %}SyncUp{% endblock %} · SyncUp</title>
     <link rel="icon" href="{% static 'images/app-icon.svg' %}" type="image/svg+xml">
     <link rel="stylesheet" href="{% static_v 'css/app.css' %}">
+    {% if user.is_superuser %}<link rel="stylesheet" href="{% static_v 'talk/calls.css' %}">{% endif %}
     {% block head %}{% endblock %}
 </head>
 <body>
@@ -61,6 +62,10 @@
 {% endif %}
 {# Loaded at the end of <body> (not render-blocking) and before page scripts, so they can use window.App directly. #}
 <script src="{% static_v 'js/app.js' %}"></script>
-{% block script %}{% endblock %}
+{% if user.is_superuser %}{# A person calling support rings on every page (mobileapi/support_calls.py). #}
+<script src="{% static_v 'rtc/rtc.js' %}"></script>
+<script src="{% static_v 'talk/calls.js' %}"></script>
+<script src="{% static_v 'js/console-calls.js' %}"></script>
+{% endif %}{% block script %}{% endblock %}
 </body>
 </html>

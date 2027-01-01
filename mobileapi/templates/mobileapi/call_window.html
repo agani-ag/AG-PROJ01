@@ -1,0 +1,33 @@
+{% load static %}<!DOCTYPE html>
+<html lang="en" data-icons="{% static_v 'icons.svg' %}" data-relay="{% url 'mobile_live_ticket' %}" data-theme="dark">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#0b0f17">
+    <title>{% if start.to %}{{ start.to.name }} · {% endif %}Call</title>
+    <link rel="icon" href="{% static 'images/app-icon.svg' %}" type="image/svg+xml">
+    <link rel="stylesheet" href="{% static_v 'css/app.css' %}">
+    <link rel="stylesheet" href="{% static_v 'talk/calls.css' %}">
+    <style>
+        html, body { height: 100%; }
+        body { margin: 0; background: #0b0f17; color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; text-align: center; padding: 24px; }
+        #callText { margin: 0; font-size: 17px; line-height: 1.45; color: #e5e7eb; max-width: 30em; }
+        #callAgain { display: flex; gap: 10px; }
+        #callAgain[hidden] { display: none; }
+    </style>
+</head>
+<body>
+    {# One call with one person (static/js/console-calls.js): the call screen covers this page; what went wrong, if anything, stays here to read. #}
+    <p id="callText">Connecting…</p>
+    <div id="callAgain" hidden>
+        <button id="callRetry" class="btn btn-primary" type="button">Try again</button>
+        <button id="callClose" class="btn" type="button">Close</button>
+    </div>
+    <div class="toasts" id="toasts" aria-live="polite"></div>
+    {{ start|json_script:"call-start" }}
+    <script src="{% static_v 'js/app.js' %}"></script>
+    <script src="{% static_v 'rtc/rtc.js' %}"></script>
+    <script src="{% static_v 'talk/calls.js' %}"></script>
+    <script src="{% static_v 'js/console-calls.js' %}"></script>
+</body>
+</html>

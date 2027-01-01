@@ -32,7 +32,8 @@ from django.views.decorators.http import require_http_methods
 
 from . import fcm, live
 from .auth import json_body
-from .models import AppConfig, PeopleConnection, PesuBlock, PesuChat, PesuMessage, PesuUser, TalkCall
+from .models import (AppConfig, PeopleConnection, PesuBlock, PesuChat, PesuMessage, PesuUser, SupportCall, TalkCall,
+                     TalkWebLink)
 
 logger = logging.getLogger(__name__)
 
@@ -77,6 +78,12 @@ def they_know_me(chat, peer):
     return False
 
 
+def too_old(user):
+    """None of their phones knows calls yet (SyncUp 15 or older), and they don't use Talk in a browser either."""
+    from .pesu import _tokens
+    return bool(_tokens(user)) and not _tokens(user, calls=True) and not TalkWebLink.objects.filter(user=user, state="linked").exists()
+
+
 def refusal(chat, me, direct=None):
     """Why [me] can't ring the other person in [chat] (words to show), or None."""
     from .pesu import reachable
@@ -89,6 +96,8 @@ def refusal(chat, me, direct=None):
         return "This person can't be called right now."
     if PesuBlock.objects.filter(by=me, who=peer).exists():
         return "Unblock them to call."
+    if too_old(peer):
+        return "Their SyncUp is an older version. You can call them once they update it."
     if PesuBlock.objects.filter(by=peer, who=me).exists() or peer.calls_from == "off":
         return "They aren't taking calls on Talk."
     if peer.calls_from == "people":
@@ -133,7 +142,7 @@ def _tell(call, push=True):
         return
     from .pesu import _tokens
     try:
-        fcm.send_silent(_tokens(call.callee), {"type": "talk_call", "call": call.token, "state": call.state,
+        fcm.send_silent(_tokens(call.callee, calls=True), {"type": "talk_call", "call": call.token, "state": call.state,
                                                "client": call.callee_client},
                         priority="high", ttl=int(RING.total_seconds()))
     except Exception as e:  # noqa: BLE001 — Firebase not set up locally, network trouble…
@@ -255,7 +264,8 @@ def _start(request, chat_id):
         _finish(old, "ended")
     call = TalkCall.objects.create(token=secrets.token_urlsafe(18), chat=chat, caller=me, callee=peer, direct=direct,
                                    video=body.get("video") is True, caller_client=_client(body))
-    if TalkCall.objects.filter(Q(caller=peer) | Q(callee=peer), state="answered").exists():
+    if (TalkCall.objects.filter(Q(caller=peer) | Q(callee=peer), state="answered").exists()
+            or (peer.account_id and SupportCall.objects.filter(account_id=peer.account_id, state="answered").exists())):
         _finish(call, "busy", push=False)
     else:
         if chat.b_id == me.id:  # calling someone says they may call back

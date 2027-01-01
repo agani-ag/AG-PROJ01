@@ -89,6 +89,7 @@ class TicketTests(TestCase):
         self.assertEqual((c["sub"], c["listen"]), ("admin:boss", ["agents", "admin"]))
         self.assertIn("acct:*", c["pub"])
         self.assertIn("all", c["pub"])  # "who" on all: who's online
+        self.assertEqual(c["join"], ["room:call-*"])  # a call's own room (support_calls.py), nothing else
 
     def test_a_forged_ticket_fails_the_check(self):
         t, _ = live.make_ticket("acct:1", ["acct:1"], secret="someone-else")

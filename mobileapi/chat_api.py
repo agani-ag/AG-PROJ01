@@ -5,6 +5,7 @@ marks messages read, being on the chat skips pushes, agents (admin_chat_mode) ge
   person:  GET chat/thread · POST chat/send · POST chat/typing · POST chat/image
   agent:   GET chat/inbox · GET chat/inbox/people · GET chat/inbox/<id> · POST chat/inbox/<id>/reply
            POST chat/inbox/<id>/typing · POST chat/inbox/<id>/clear · POST chat/inbox/<id>/image
+  calls:   support_calls.py
 
 Pictures: the phone asks for a signed Cloudinary upload (…/image), uploads it itself, then sends Cloudinary's answer
 with the message. Its signature is checked and it must be in that chat's own folder, so only real uploads into this
@@ -50,6 +51,12 @@ def _gate(request, agent):
     if not agent and request.account.admin_chat_mode:
         return _no("Support agents use the inbox.", 403)
     return None
+
+
+def _calls(account, from_support):
+    """The chat's call buttons (support_calls.py): {ok, why}, or None for none."""
+    from . import support_calls
+    return support_calls.for_thread(account, from_support)
 
 
 def _int(v):
@@ -168,7 +175,7 @@ def thread(request):
     return JsonResponse({
         "messages": [chat_message_dict(m) for m in rows], "has_more": more,
         "read_upto_id": read_upto, "admin_typing": account.is_admin_typing(),
-        "admin_online": account.is_admin_online(), "images": images_ready(),
+        "admin_online": account.is_admin_online(), "images": images_ready(), "calls": _calls(account, from_support=False),
     })
 
 
@@ -313,6 +320,7 @@ def inbox_thread(request, account_id):
                     **AppDevice.presence([target.id])[target.id]},
         "messages": [chat_message_dict(m, with_author=True) for m in rows], "has_more": more,
         "read_upto_id": read_upto, "user_typing": target.is_typing(), "images": images_ready(),
+        "calls": _calls(target, from_support=True),
     })
 
 

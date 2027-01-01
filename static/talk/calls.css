@@ -1,0 +1,49 @@
+/* The call screen (static/talk/calls.js): in Talk on the web and in the admin portal, the same dark screen whatever the
+ * page's theme. Nothing here leans on the page's own styles. */
+.call-screen { position: fixed; inset: 0; z-index: 90; background: #0b0f17; color: #fff; display: flex; flex-direction: column; }
+.call-stage { flex: 1; min-height: 0; position: relative; display: flex; align-items: center; justify-content: center; }
+.call-stage .far { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
+.call-stage .near { position: absolute; right: 20px; bottom: 20px; width: min(240px, 30vw); border-radius: 16px; transform: scaleX(-1); box-shadow: 0 6px 24px rgba(0, 0, 0, .5); background: #111; }
+.call-who { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; padding: 20px; max-width: 90%; }
+.call-who .avatar { width: 120px; height: 120px; font-size: 42px; margin-bottom: 10px; }
+.call-who h2 { margin: 0; font-size: 26px; font-weight: 600; overflow-wrap: anywhere; }
+.call-who p { margin: 0; color: #cbd5e1; font-size: 17px; font-variant-numeric: tabular-nums; }
+.call-screen.live .call-who { position: absolute; top: 14px; left: 18px; align-items: flex-start; text-align: left; padding: 10px 16px; background: rgba(0, 0, 0, .5); border-radius: 16px; gap: 2px; }
+.call-screen.live .call-who h2 { font-size: 17px; }
+.call-screen.live .call-who p { font-size: 14px; }
+.call-tag { font-size: 13px; color: #cbd5e1; display: inline-flex; align-items: center; gap: 5px; }
+.call-tag.weak { color: #fbbf24; }
+.call-tag svg { width: 15px; height: 15px; fill: currentColor; }
+.call-acts { display: flex; gap: 18px; justify-content: center; align-items: flex-start; padding: 20px 16px 30px; flex: 0 0 auto; }
+.call-screen.in .call-acts { gap: 44px; }
+.call-acts > div { display: flex; flex-direction: column; align-items: center; gap: 8px; font-size: 13px; color: #cbd5e1; min-width: 76px; }
+.call-btn { width: 58px; height: 58px; border-radius: 50%; border: 0; background: rgba(255, 255, 255, .16); color: #fff; display: inline-flex; align-items: center; justify-content: center; }
+.call-btn:hover { filter: brightness(1.15); }
+.call-btn:focus-visible { outline: 3px solid #93c5fd; outline-offset: 2px; }
+.call-btn svg { width: 27px; height: 27px; fill: currentColor; }
+.call-btn.off { background: #fff; color: #0b0f17; }
+.call-btn.end { background: #dc2626; }
+.call-btn.go { background: #16a34a; }
+.call-pill { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 90; display: flex; align-items: center; gap: 8px; background: #16a34a; color: #fff; border-radius: 999px; padding: 5px 6px 5px 16px; box-shadow: var(--shadow); max-width: 94vw; }
+.call-pill .call-back { border: 0; background: transparent; color: inherit; display: flex; align-items: center; gap: 8px; min-width: 0; }
+.call-pill .call-back b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40vw; }
+.call-pill .call-back svg { width: 20px; height: 20px; fill: currentColor; flex: 0 0 auto; }
+.call-pill .call-btn { width: 36px; height: 36px; flex: 0 0 auto; }
+.call-pill .call-btn svg { width: 20px; height: 20px; }
+.call-who .avatar { border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; color: #fff; font-weight: 500; }
+.call-who .avatar svg { width: 56px; height: 56px; fill: currentColor; }
+
+/* Ringing in the admin portal: a card in the corner, over whatever page is open. */
+.call-card { position: fixed; top: 16px; right: 16px; z-index: 120; width: min(340px, calc(100vw - 32px)); padding: 16px; border-radius: 16px; background: #111827; color: #fff; box-shadow: 0 12px 40px rgba(0, 0, 0, .45); }
+.call-from { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.call-from .avatar { width: 46px; height: 46px; font-size: 18px; flex: 0 0 auto; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; color: #fff; }
+.call-from > div:last-child { min-width: 0; display: flex; flex-direction: column; }
+.call-from b { font-size: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.call-from span { font-size: 13.5px; color: #cbd5e1; }
+.call-card .call-acts { padding: 14px 0 0; gap: 10px; }
+.call-card .call-acts button { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 42px; border: 0; border-radius: 12px; color: #fff; font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
+.call-card .call-acts button:hover { filter: brightness(1.12); }
+.call-card .call-acts button:focus-visible { outline: 3px solid #93c5fd; outline-offset: 2px; }
+.call-card .call-acts svg { width: 20px; height: 20px; fill: currentColor; }
+.call-card .no { background: #dc2626; }
+.call-card .yes { background: #16a34a; }

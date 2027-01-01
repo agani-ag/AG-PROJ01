@@ -46,6 +46,18 @@ def code_for(name):
         return 0
 
 
+CALLS_SINCE = 16  # calls (talk_calls.py, support_calls.py) came with SyncUp 16
+
+
+def takes_calls(name):
+    """Can a phone with this SyncUp version ("16", "16.1") ring for a call? Older ones would show an empty notification
+    for a call's push, so they never get one."""
+    try:
+        return int((name or "").strip().split(".")[0]) >= CALLS_SINCE
+    except ValueError:
+        return False
+
+
 def name_for(code):
     """"7.1" for 9; "" when it isn't a release."""
     return next((n for n, c in RELEASES if c == code), "")

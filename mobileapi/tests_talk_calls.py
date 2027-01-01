@@ -10,7 +10,7 @@ from django.test import override_settings
 from django.utils import timezone
 
 from . import talk_calls
-from .models import AppConfig, PeopleConnection, PesuBlock, PesuChat, PesuMessage, PesuUser, TalkCall
+from .models import AppConfig, AppDevice, PeopleConnection, PesuBlock, PesuChat, PesuMessage, PesuUser, SupportCall, TalkCall, TalkWebLink
 from .tests_pesu import PesuCase
 
 LIVE = {"LIVE_URL": "wss://live.example.workers.dev/live", "LIVE_SECRET": "test-live-secret"}
@@ -28,6 +28,7 @@ class CallCase(PesuCase):
         self.addCleanup(q.stop)
         self.ha, self.a, self.acc_a = self.signed_in("Asha")
         self.hb, self.b, self.acc_b = self.signed_in("Bala")
+        AppDevice.objects.update(app_version="16")  # calls came with SyncUp 16
         self.chat = self.start_chat(self.ha, self.b).json()["chat"]["id"]
         self.call("post", f"pesu/chats/{self.chat}/send", {"text": "hello"}, self.hb)
         self.push.reset_mock()
@@ -68,6 +69,7 @@ class WhoMayRingTests(CallCase):
 
     def test_someone_who_never_wrote_back_cant_be_rung(self):
         hc, c, _ = self.signed_in("Chitra")
+        AppDevice.objects.update(app_version="16")
         chat = self.start_chat(hc, self.b).json()["chat"]["id"]
         r = self.call("post", f"pesu/chats/{chat}/call", {"relay": True}, hc)
         self.assertEqual(r.status_code, 403)
@@ -76,6 +78,22 @@ class WhoMayRingTests(CallCase):
         self.assertEqual(self.call("post", f"pesu/chats/{chat}/call", {"relay": True}, self.hb).status_code, 200)
         # …and a call says "you may call me" as much as a message does.
         self.assertTrue(PesuChat.objects.get(pk=chat).b_wrote)
+
+    def test_a_phone_with_an_older_syncup_is_never_rung(self):
+        """SyncUp 15 shows an empty notification for a push it doesn't know."""
+        AppDevice.objects.filter(account=self.acc_b).update(app_version="15")
+        self.assertIn("older version", self.why())
+        self.assertIn("older version", self.button(self.ha)["why"])
+        self.assertEqual(self.call_pushes(), [])
+        # Talk in their browser can ring, so they can be called; still nothing goes to the old phone.
+        TalkWebLink.objects.create(user=self.b, state="linked", token_hash="x" * 64, code="AAAA2222", code_expires_at=timezone.now())
+        self.assertEqual(self.ring().status_code, 200)
+        self.assertEqual([c.args[0] for c in self.push.call_args_list if c.args[1]["type"] == "talk_call" and c.args[0]], [])
+
+    def test_talking_to_support_is_busy(self):
+        SupportCall.objects.create(token="s1", account=self.acc_b, from_support=True, state="answered", answered_at=timezone.now(),
+                                   beat_at=timezone.now())
+        self.assertEqual(self.ring().json()["call"]["state"], "busy")
 
     def test_a_reply_counts_even_after_old_messages_are_cleared(self):
         PesuMessage.objects.filter(chat_id=self.chat).delete()

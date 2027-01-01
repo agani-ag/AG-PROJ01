@@ -305,33 +305,3 @@ a { color: var(--primary); }
 .call-line b { font-weight: 600; }
 .call-line .how { font-size: 13px; opacity: .8; }
 .call-line.missed .ic, .call-line.missed b { color: var(--danger); }
-.call-screen { position: fixed; inset: 0; z-index: 90; background: #0b0f17; color: #fff; display: flex; flex-direction: column; }
-.call-stage { flex: 1; min-height: 0; position: relative; display: flex; align-items: center; justify-content: center; }
-.call-stage .far { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
-.call-stage .near { position: absolute; right: 20px; bottom: 20px; width: min(240px, 30vw); border-radius: 16px; transform: scaleX(-1); box-shadow: 0 6px 24px rgba(0, 0, 0, .5); background: #111; }
-.call-who { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; padding: 20px; max-width: 90%; }
-.call-who .avatar { width: 120px; height: 120px; font-size: 42px; margin-bottom: 10px; }
-.call-who h2 { margin: 0; font-size: 26px; font-weight: 600; overflow-wrap: anywhere; }
-.call-who p { margin: 0; color: #cbd5e1; font-size: 17px; font-variant-numeric: tabular-nums; }
-.call-screen.live .call-who { position: absolute; top: 14px; left: 18px; align-items: flex-start; text-align: left; padding: 10px 16px; background: rgba(0, 0, 0, .5); border-radius: 16px; gap: 2px; }
-.call-screen.live .call-who h2 { font-size: 17px; }
-.call-screen.live .call-who p { font-size: 14px; }
-.call-tag { font-size: 13px; color: #cbd5e1; display: inline-flex; align-items: center; gap: 5px; }
-.call-tag.weak { color: #fbbf24; }
-.call-tag svg { width: 15px; height: 15px; fill: currentColor; }
-.call-acts { display: flex; gap: 18px; justify-content: center; align-items: flex-start; padding: 20px 16px 30px; flex: 0 0 auto; }
-.call-screen.in .call-acts { gap: 44px; }
-.call-acts > div { display: flex; flex-direction: column; align-items: center; gap: 8px; font-size: 13px; color: #cbd5e1; min-width: 76px; }
-.call-btn { width: 58px; height: 58px; border-radius: 50%; border: 0; background: rgba(255, 255, 255, .16); color: #fff; display: inline-flex; align-items: center; justify-content: center; }
-.call-btn:hover { filter: brightness(1.15); }
-.call-btn:focus-visible { outline: 3px solid #93c5fd; outline-offset: 2px; }
-.call-btn svg { width: 27px; height: 27px; fill: currentColor; }
-.call-btn.off { background: #fff; color: #0b0f17; }
-.call-btn.end { background: #dc2626; }
-.call-btn.go { background: #16a34a; }
-.call-pill { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 90; display: flex; align-items: center; gap: 8px; background: #16a34a; color: #fff; border-radius: 999px; padding: 5px 6px 5px 16px; box-shadow: var(--shadow); max-width: 94vw; }
-.call-pill .call-back { border: 0; background: transparent; color: inherit; display: flex; align-items: center; gap: 8px; min-width: 0; }
-.call-pill .call-back b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40vw; }
-.call-pill .call-back svg { width: 20px; height: 20px; fill: currentColor; flex: 0 0 auto; }
-.call-pill .call-btn { width: 36px; height: 36px; flex: 0 0 auto; }
-.call-pill .call-btn svg { width: 20px; height: 20px; }

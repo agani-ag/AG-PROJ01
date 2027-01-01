@@ -760,6 +760,12 @@ class AppConfig(models.Model):
         default=True,
         help_text="Show the in-app chat button for everyone. Turn off to hide chat across the app.",
     )
+    # Voice and video calls in that chat (support_calls.py; user, 1 Jan 2027).
+    SUPPORT_CALLS = [("both", "Both can call"), ("support", "Only support can call"), ("off", "Off")]
+    support_calls = models.CharField(
+        max_length=8, choices=SUPPORT_CALLS, default="both",
+        help_text="Voice and video calls between people and support, in the chat with admin.",
+    )
     signup_enabled = models.BooleanField(
         default=False,
         help_text="Show 'Create account' in the app. Off = only admins and partners create accounts.",
@@ -1732,6 +1738,31 @@ class TalkCall(models.Model):
 
     def __str__(self):
         return f"{self.caller} → {self.callee} ({self.state})"
+
+
+class SupportCall(models.Model):
+    """One voice or video call between a person and SyncUp Support (user, 1 Jan 2027 — support_calls.py): in the chat
+    with admin, for any account, in Talk or not. Support is the admin portal and every support agent's phone; the first
+    of them to answer has it. The line in the chat is an ordinary message."""
+    token = models.CharField(max_length=40, unique=True)
+    account = models.ForeignKey(AppAccount, on_delete=models.CASCADE, related_name="support_calls")
+    from_support = models.BooleanField(default=False, help_text="Support called the person.")
+    # Who of support has it: an agent's account, or a name in the admin portal.
+    agent = models.ForeignKey(AppAccount, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    console = models.CharField(max_length=150, blank=True, default="")
+    # Who of support said no while it rang ("a<account id>", "c<portal name>"): it rings on for the others.
+    passed = models.JSONField(default=list, blank=True)
+    video = models.BooleanField(default=False)
+    state = models.CharField(max_length=10, choices=TalkCall.STATES, default="ringing", db_index=True)
+    caller_client = models.CharField(max_length=40, blank=True, default="")
+    callee_client = models.CharField(max_length=40, blank=True, default="")
+    created_at = models.DateTimeField(default=timezone.now, db_index=True)
+    answered_at = models.DateTimeField(null=True, blank=True)
+    beat_at = models.DateTimeField(null=True, blank=True)
+    ended_at = models.DateTimeField(null=True, blank=True)
+
+    def __str__(self):
+        return f"{'Support → ' + str(self.account) if self.from_support else str(self.account) + ' → Support'} ({self.state})"
 
 
 class PesuReaction(models.Model):

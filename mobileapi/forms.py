@@ -172,6 +172,7 @@ class AppConfigForm(forms.ModelForm):
             "announcement_fullscreen",
             "announcement_blocking",
             "chat_enabled",
+            "support_calls",
             "signup_enabled",
             "cron_dispatch_interval_minutes",
             "cleanup_log_days",
