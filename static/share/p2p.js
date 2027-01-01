@@ -51,9 +51,10 @@ window.SyncP2P = (function () {
   // ------------------------------------------------------------------------------------------------ the relay
   /** One line to the relay, kept up by itself. [fetchTicket]() → {url, ticket}. */
   function line(fetchTicket) {
-    let ws = null, last = null, wait = 1000, stopped = false;
+    let ws = null, last = null, wait = 1000, stopped = false, timer = 0;
     const rooms = new Map(), asking = new Map(), ups = [];
     function connect() {
+      timer = 0;
       if (stopped) return;
       fetchTicket().then((t) => {
         if (stopped) return;
@@ -68,7 +69,9 @@ window.SyncP2P = (function () {
         ws.onclose = () => { ws = null; again(); };
       }, () => again());
     }
-    function again() { if (!stopped) { setTimeout(connect, wait); wait = Math.min(wait * 2, 15000); } }
+    function again() { if (!stopped) { clearTimeout(timer); timer = setTimeout(connect, wait); wait = Math.min(wait * 2, 15000); } }
+    const back = () => { if (timer && !stopped) { clearTimeout(timer); wait = 1000; connect(); } };   // the internet is back: now
+    window.addEventListener("online", back);
     function say(o) { if (up()) { ws.send(JSON.stringify(o)); return true; } return false; }
     const up = () => !!(ws && ws.readyState === 1);
     setInterval(() => say({ t: "ping" }), 60000);
@@ -82,7 +85,7 @@ window.SyncP2P = (function () {
       leave: (room) => { rooms.delete(room); say({ t: "leave", room }); },
       send: (room, data) => say({ t: "pub", room, data }),
       who: (room) => new Promise((yes, no) => { if (!say({ t: "who", room })) return no(new Error("off")); asking.set(room, yes); setTimeout(() => { if (asking.delete(room)) no(new Error("no answer")); }, 5000); }),
-      stop: () => { stopped = true; if (ws) ws.close(); },
+      stop: () => { stopped = true; clearTimeout(timer); window.removeEventListener("online", back); if (ws) ws.close(); },
     };
   }
 

@@ -1977,8 +1977,9 @@
 
   // ================================================================================================ live
   function startRelay() {
-    var ws = null, wait = 2000, stopped = false, asking = {}, keepAlive = null, last = null, rooms = {};  // rooms: a call's room
+    var ws = null, wait = 2000, stopped = false, asking = {}, keepAlive = null, last = null, rooms = {}, timer = 0;  // rooms: a call's room
     function connect() {
+      timer = 0;
       if (stopped) return;
       call("GET", "live/ticket").then(function (t) {
         if (stopped) return;
@@ -1994,9 +1995,13 @@
           if (m.t === "msg" && rooms[m.room]) { rooms[m.room].on(m); return; }
           if (m.t === "msg") onLive(m);
         };
-        ws.onclose = function () { ws = null; if (!stopped) { if (calls.busy()) wait = 1000; setTimeout(connect, wait); wait = Math.min(wait * 2, 60000); } };
-      }).catch(function () { if (!stopped) { setTimeout(connect, wait); wait = Math.min(wait * 2, 60000); } });
+        ws.onclose = function () { ws = null; if (!stopped) { if (calls.busy()) wait = 1000; later(); } };
+      }).catch(function () { if (!stopped) later(); });
     }
+    function later() { clearTimeout(timer); timer = setTimeout(connect, wait); wait = Math.min(wait * 2, 60000); }
+    // The internet is back: don't sit out the wait, which may have grown to a minute.
+    function back() { if (timer && !stopped) { clearTimeout(timer); wait = 2000; connect(); } }
+    window.addEventListener("online", back);
     // Every minute something is said to the relay: an old ticket gets the line closed, and a new one is fetched (or
     // none, once this browser is logged out).
     keepAlive = setInterval(function () { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t: "ping" })); }, 60000);
@@ -2016,7 +2021,7 @@
           setTimeout(function () { if (asking[room]) { delete asking[room]; reject(new Error("no answer")); } }, 5000);
         });
       },
-      stop: function () { stopped = true; clearInterval(keepAlive); if (ws) ws.close(); },
+      stop: function () { stopped = true; clearTimeout(timer); window.removeEventListener("online", back); clearInterval(keepAlive); if (ws) ws.close(); },
     };
   }
 
