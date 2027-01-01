@@ -11,7 +11,7 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 
 from . import share_web
-from .models import ShareDrop
+from .models import AppConfig, ShareDrop
 
 LIVE = {"LIVE_URL": "wss://live.example.workers.dev/live", "LIVE_SECRET": "test-live-secret"}
 ANDROID = "Mozilla/5.0 (Linux; Android 14; Pixel 8) Chrome/131 Mobile"
@@ -105,3 +105,29 @@ class WaitingFileTests(ShareWebCase):
             self.assertEqual(self.client.get(f"/share/api/drop/{code}").status_code, 404)
         with mock.patch.object(share_web, "LOOKUPS_PER_HOUR", 3):
             self.assertEqual(self.client.get("/share/api/drop/ABC234").status_code, 429)
+
+
+class FrontPageTests(ShareWebCase):
+    """The site's front page leads to Talk and Share (menu, buttons, footer), each only while it works."""
+    TALK, SHARE = 'href="/talk"', 'href="/share"'
+
+    def test_it_leads_to_both(self):
+        r = self.client.get("/")
+        self.assertContains(r, self.TALK, count=3)
+        self.assertContains(r, self.SHARE, count=3)
+        self.assertContains(r, "Open Talk")
+        self.assertContains(r, "Open Share")
+
+    def test_talk_switched_off(self):
+        cfg = AppConfig.load()
+        cfg.pesu_enabled = False
+        cfg.save()
+        r = self.client.get("/")
+        self.assertNotContains(r, self.TALK)
+        self.assertContains(r, self.SHARE, count=3)
+
+    @override_settings(LIVE_URL="", LIVE_SECRET="")
+    def test_without_the_relay_there_is_no_share(self):
+        r = self.client.get("/")
+        self.assertContains(r, self.TALK, count=3)
+        self.assertNotContains(r, self.SHARE)
