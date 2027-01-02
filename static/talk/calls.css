@@ -1,6 +1,9 @@
 /* The call screen (static/talk/calls.js): in Talk on the web and in the admin portal, the same dark screen whatever the
  * page's theme. Nothing here leans on the page's own styles. */
 .call-screen { position: fixed; inset: 0; z-index: 90; background: #0b0f17; color: #fff; display: flex; flex-direction: column; }
+/* The live background (callsky.js): one look for Talk, another for SyncUp Support. */
+.call-sky { position: absolute; inset: 0; width: 100%; height: 100%; }
+.call-screen > :not(.call-sky) { position: relative; }
 .call-stage { flex: 1; min-height: 0; position: relative; display: flex; align-items: center; justify-content: center; }
 .call-stage .far { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
 .call-stage .near { position: absolute; right: 20px; bottom: 20px; width: min(240px, 30vw); border-radius: 16px; transform: scaleX(-1); box-shadow: 0 6px 24px rgba(0, 0, 0, .5); background: #111; }
@@ -11,6 +14,19 @@
 .call-screen.live .call-who { position: absolute; top: 14px; left: 18px; align-items: flex-start; text-align: left; padding: 10px 16px; background: rgba(0, 0, 0, .5); border-radius: 16px; gap: 2px; }
 .call-screen.live .call-who h2 { font-size: 17px; }
 .call-screen.live .call-who p { font-size: 14px; }
+/* While it rings: the ring off. */
+.call-quiet { display: inline-flex; align-items: center; gap: 7px; height: 40px; padding: 0 16px 0 12px; border: 0; border-radius: 999px; background: rgba(255, 255, 255, .18); color: #fff; font: inherit; font-size: 14px; font-weight: 500; cursor: pointer; }
+.call-quiet:hover { background: rgba(255, 255, 255, .28); }
+.call-quiet:focus-visible { outline: 3px solid #93c5fd; outline-offset: 2px; }
+.call-quiet:disabled { background: rgba(0, 0, 0, .28); color: rgba(255, 255, 255, .78); cursor: default; }
+.call-quiet svg { width: 19px; height: 19px; fill: currentColor; flex: 0 0 auto; }
+.call-screen > .call-quiet { position: absolute; top: 18px; right: 18px; z-index: 1; }
+.call-card .call-quiet { width: 38px; height: 38px; padding: 0; justify-content: center; flex: 0 0 auto; }
+/* Which kind of call it is. */
+.call-via { display: inline-flex; align-items: center; gap: 7px; padding: 6px 14px 6px 11px; border-radius: 999px; background: rgba(255, 255, 255, .15); font-size: 13.5px; font-weight: 500; margin-bottom: 26px; }
+.call-via.support { background: #2563eb; }
+.call-via svg { width: 17px; height: 17px; fill: currentColor; flex: 0 0 auto; }
+.call-screen.live .call-via { font-size: 12.5px; padding: 3px 10px 3px 8px; margin: 0 0 4px; }
 .call-tag { font-size: 13px; color: #cbd5e1; display: inline-flex; align-items: center; gap: 5px; }
 .call-tag.weak { color: #fbbf24; }
 .call-tag svg { width: 15px; height: 15px; fill: currentColor; }
@@ -33,13 +49,25 @@
 .call-who .avatar { border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; color: #fff; font-weight: 500; }
 .call-who .avatar svg { width: 56px; height: 56px; fill: currentColor; }
 
+/* A low window: everything a little smaller, so the words and the buttons don't meet. */
+@media (max-height: 560px) {
+  .call-who { padding: 10px; gap: 3px; }
+  .call-who .avatar { width: 64px; height: 64px; font-size: 24px; margin-bottom: 4px; }
+  .call-who .avatar svg { width: 32px; height: 32px; }
+  .call-who h2 { font-size: 21px; }
+  .call-who p { font-size: 15px; }
+  .call-via { margin-bottom: 8px; padding: 4px 11px 4px 9px; font-size: 12.5px; }
+  .call-acts { padding: 8px 16px 14px; }
+}
+
 /* Ringing in the admin portal: a card in the corner, over whatever page is open. */
-.call-card { position: fixed; top: 16px; right: 16px; z-index: 120; width: min(340px, calc(100vw - 32px)); padding: 16px; border-radius: 16px; background: #111827; color: #fff; box-shadow: 0 12px 40px rgba(0, 0, 0, .45); }
+.call-card { position: fixed; top: 16px; right: 16px; z-index: 120; width: min(384px, calc(100vw - 32px)); padding: 16px; border-radius: 16px; background: radial-gradient(120% 140% at 100% 0, #1d4ed8 0, rgba(29, 78, 216, 0) 62%), linear-gradient(#0d2a66, #081433); color: #fff; box-shadow: 0 12px 40px rgba(0, 0, 0, .45); }
 .call-from { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .call-from .avatar { width: 46px; height: 46px; font-size: 18px; flex: 0 0 auto; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; color: #fff; }
-.call-from > div:last-child { min-width: 0; display: flex; flex-direction: column; }
+.call-from > div:not(.avatar) { min-width: 0; flex: 1; display: flex; flex-direction: column; }
 .call-from b { font-size: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.call-from span { font-size: 13.5px; color: #cbd5e1; }
+.call-from span { font-size: 13.5px; color: #dbeafe; }
+.call-from i { font-style: normal; }
 .call-card .call-acts { padding: 14px 0 0; gap: 10px; }
 .call-card .call-acts button { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 42px; border: 0; border-radius: 12px; color: #fff; font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
 .call-card .call-acts button:hover { filter: brightness(1.12); }
