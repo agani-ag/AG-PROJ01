@@ -42,7 +42,7 @@ window.TalkCalls = function (host) {
   function open(call, video) {
     const c = {
       id: call.id, call, video, me: SyncRtc.id(12), pc: null, gen: 0, answered: call.state === "answered", up: false,
-      local: null, cam: null, mic: null, camOn: false, micOn: true, far: new MediaStream(), farCam: false, farMic: true,
+      local: null, cam: null, mic: null, camOn: false, micOn: true, far: new MediaStream(), farCam: false, farFront: false, farMic: true,
       held: [], offer: null, answer: null, heldGen: 0, timers: [], over: false, small: false, startedAt: 0, lostAt: 0, relayed: null, weak: false,
     };
     cur = c;
@@ -141,7 +141,7 @@ window.TalkCalls = function (host) {
 
   async function heard(c, o) {
     if (o.t === "bye") return finish(c, "ended");
-    if (o.t === "state") { c.farCam = !!o.cam; c.farMic = o.mic !== false; draw(c); return; }
+    if (o.t === "state") { c.farCam = !!o.cam; c.farFront = !!o.front; c.farMic = o.mic !== false; draw(c); return; }
     if (c.call.mine) {
       if (o.t === "ready" || o.t === "again") {
         if (!c.answered) return;
@@ -185,7 +185,7 @@ window.TalkCalls = function (host) {
     const l = c.held; c.held = [];
     for (const x of l) { try { await c.pc.addIceCandidate({ sdpMid: x.m, sdpMLineIndex: x.l, candidate: x.c }); } catch (e) { /* from an older try */ } }
   }
-  function tellState(c) { if (c.sig) c.sig.send({ t: "state", cam: c.camOn, mic: c.micOn }); }
+  function tellState(c) { if (c.sig) c.sig.send({ t: "state", cam: c.camOn, front: true, mic: c.micOn }); }
 
   async function check(c) {
     if (c.over || !c.up || !c.pc) return;
@@ -445,6 +445,7 @@ window.TalkCalls = function (host) {
     const near = c.camOn && c.cam;
     if (near) { if (!box.near.srcObject || box.near.srcObject.getTracks()[0] !== c.cam) box.near.srcObject = new MediaStream([c.cam]); } else box.near.srcObject = null;
     const showFar = c.farCam && c.up;
+    box.far.classList.toggle("mirror", c.farFront);  // their front camera as they see it themselves; a computer's camera counts as one
     if (c.small && !c.over) {
       sky(c, false);
       box.className = "call-pill";
